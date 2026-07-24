@@ -1,0 +1,15 @@
+$ vite
+Port 5173 is in use, trying another one...
+
+  [32m[1mVITE[22m v6.4.3[39m  [2mready in [0m[1m198[22m[2m[0m ms[22m
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m5174[22m/[39m
+[2m  [32m➜[39m  [1mNetwork[22m[2m: use [22m[1m--host[22m[2m to expose[22m
+[2m6:17:08 pm[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/screens/FarmScreen.tsx, /src/screens/InsightsScreen.tsx, /src/screens/HistoryScreen.tsx, /src/screens/MessagesScreen.tsx, /src/screens/AddCoopScreen.tsx, /src/screens/MessageDetailScreen.tsx, /src/screens/CoopView.tsx, /src/components/FarmMap.tsx[22m
+[2m6:17:25 pm[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/screens/MessagesScreen.tsx[22m
+[2m6:17:35 pm[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/screens/MessageDetailScreen.tsx[22m
+[2m6:18:10 pm[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/App.tsx[22m
+[2m6:18:16 pm[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/App.tsx[22m
+[2m6:18:20 pm[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/App.tsx[22m
+[2m6:21:24 pm[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/screens/FarmScreen.tsx, /src/screens/InsightsScreen.tsx, /src/screens/HistoryScreen.tsx, /src/screens/MessagesScreen.tsx, /src/screens/AddCoopScreen.tsx, /src/screens/CoopView.tsx, /src/components/FarmMap.tsx[22m
+[2m6:22:04 pm[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/screens/InsightsScreen.tsx[22m

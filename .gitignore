@@ -30,5 +30,9 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 # IntelliJ based IDEs
 .idea
 
+# Design source (imported reference — not part of the app)
+finchpoint_extracted
+Finchpoint mobile app screens.zip
+
 # Finder (MacOS) folder config
 .DS_Store
