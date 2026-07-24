@@ -6,16 +6,22 @@ WhatsApp alert history).
 
 ## Stack
 
-- React 18 + TypeScript
-- Vite
+- React 18 + TypeScript, Vite — the app
+- Convex — the backend (`convex/`), shared by the app and the bot
+- Baileys + an open tool-calling LLM — the WhatsApp bot (`worker/`)
 
 ## Run
 
 ```bash
-bun install
-bun run dev      # start the dev server
-bun run build    # type-check + production build
+npm install
+npm run dev      # the app
+npm run backend  # convex dev — pushes convex/ and watches for changes
+npm run seed     # fill an empty deployment with the demo farm
+npm run stack    # both: convex dev + vite together
 ```
+
+The screens still read the mock data in `src/data.ts`; wiring them to Convex is
+the next step.
 
 ## Screens & navigation
 
@@ -41,4 +47,17 @@ src/
                 HistoryScreen
   data.ts       Types + mock farm/coop/alert/people/insight data
   App.tsx       Tab + sub-page navigation shell
+
+convex/        The backend — schema, queries, the agent's tools. See convex/README.md
+worker/        The WhatsApp bridge that runs the bot. See worker/.env.example
+model_training/  The poultry detector that feeds convex/observations
 ```
+
+## How the pieces connect
+
+The detector posts what the cameras see into Convex; Convex turns that into each
+coop's status, the daily insight, and the morning digest. The worker links a
+second WhatsApp number, logs every group message, and when someone asks
+something it fetches a ready-made prompt (with that group's live numbers already
+in it) plus the tools the model may call. Answers, tool calls and alerts all land
+back in Convex, which is what the app renders.

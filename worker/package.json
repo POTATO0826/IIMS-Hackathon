@@ -1,0 +1,16 @@
+{
+  "name": "finchpoint-hermes-worker",
+  "private": true,
+  "type": "module",
+  "description": "WhatsApp <-> Hermes bridge that logs group messages into Convex",
+  "scripts": {
+    "start": "node hermesBot.mjs"
+  },
+  "dependencies": {
+    "@hapi/boom": "^10.0.1",
+    "@whiskeysockets/baileys": "^6.7.9",
+    "convex": "^1.17.0",
+    "dotenv": "^16.4.5",
+    "qrcode-terminal": "^0.12.0"
+  }
+}
