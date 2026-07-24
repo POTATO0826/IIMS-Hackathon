@@ -1,8 +1,11 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 
-interface Slide {
+export interface Slide {
   src: string;
   title?: string;
+  subtitle?: string;
+  /** Status dot colour shown beside the title on the active card. */
+  accent?: string;
 }
 
 interface CoverflowGalleryProps {
@@ -10,9 +13,10 @@ interface CoverflowGalleryProps {
   cardWidth?: number;
   cardHeight?: number;
   radius?: number;
+  /** Degrees the neighbouring cards rotate away from the viewer. */
   tilt?: number;
-  sideTilt?: number;
-  gap?: number;
+  /** Horizontal offset of each neighbour, as a fraction of the card width. */
+  spread?: number;
   /** Inactive card visibility, 0–100. 100 = fully visible. */
   opacity?: number;
   autoplay?: boolean;
@@ -22,7 +26,8 @@ interface CoverflowGalleryProps {
   /** Transition duration in seconds. */
   duration?: number;
   showTitle?: boolean;
-  titleColor?: string;
+  /** Called when the centred card is tapped. */
+  onSelect?: (index: number) => void;
 }
 
 // The farm's coop photos.
@@ -33,32 +38,33 @@ const DEFAULT_SLIDES: Slide[] = [
 ];
 
 // Fixed internals.
-const PERSPECTIVE = 1600;
-const SCALE_STEP = 0.16;
+const PERSPECTIVE = 1100;
+const SCALE_STEP = 0.13;
 const MAX_VISIBLE = 2;
-const DEPTH = 200;
+const DEPTH = 130;
+const SWIPE_THRESHOLD = 36;
 const EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
 
 /**
  * A 3D coverflow slideshow: the active card sits upright in the spotlight while
- * neighbours tilt back in perspective. Click a card, use ← / → keys, or the dots
- * to bring a card to centre. Adapted from Tanya Prokofieva's Framer original.
+ * neighbours tilt back in perspective. Swipe, click a card, use ← / → keys, or
+ * the dots to bring a card to centre. Captions only appear on the centred card
+ * so the cards either side stay clean photos.
  */
 export function CoverflowGallery({
   slides = DEFAULT_SLIDES,
-  cardWidth = 340,
-  cardHeight = 248,
-  radius = 18,
-  tilt = 11,
-  sideTilt = 5,
-  gap = 3.6,
-  opacity = 55,
+  cardWidth = 250,
+  cardHeight = 168,
+  radius = 20,
+  tilt = 24,
+  spread = 0.54,
+  opacity = 62,
   autoplay = true,
   autoplayDirection = "rightToLeft",
-  delay = 3,
-  duration = 0.6,
+  delay = 4,
+  duration = 0.62,
   showTitle = true,
-  titleColor = "#ffffff",
+  onSelect,
 }: CoverflowGalleryProps) {
   const list = slides.length ? slides : DEFAULT_SLIDES;
   const n = list.length;
@@ -87,21 +93,26 @@ export function CoverflowGallery({
 
   const handleCardClick = useCallback(
     (i: number) => {
+      if (i === active) {
+        onSelect?.(i);
+        return;
+      }
       if (lockRef.current) return;
       lock();
-      setActive((a) => (i === a ? (a + 1) % n : i));
+      setActive(i);
     },
-    [n, lock]
+    [active, lock, onSelect]
   );
 
-  // Autoplay.
+  // Autoplay. Re-scheduled whenever the active card changes, so any manual
+  // swipe or tap gives the viewer a full delay before it moves on again.
   useEffect(() => {
     if (!autoplay || n < 2) return;
     const ms = Math.max(0.3, delay) * 1000;
     const dir = autoplayDirection === "leftToRight" ? -1 : 1;
-    const id = window.setInterval(() => step(dir), ms);
-    return () => window.clearInterval(id);
-  }, [autoplay, autoplayDirection, delay, n, step]);
+    const id = window.setTimeout(() => step(dir), ms);
+    return () => window.clearTimeout(id);
+  }, [autoplay, autoplayDirection, delay, n, step, active]);
 
   const onKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
@@ -116,9 +127,24 @@ export function CoverflowGallery({
     [step]
   );
 
+  // Swipe / drag between cards.
+  const dragX = useRef<number | null>(null);
+  const onPointerDown = (e: React.PointerEvent) => {
+    dragX.current = e.clientX;
+  };
+  const onPointerUp = (e: React.PointerEvent) => {
+    const from = dragX.current;
+    dragX.current = null;
+    if (from === null) return;
+    const dx = e.clientX - from;
+    if (Math.abs(dx) > SWIPE_THRESHOLD) step(dx < 0 ? 1 : -1);
+  };
+
   const transitionCss = `transform ${duration}s ${EASE}, opacity ${duration}s ${EASE}`;
   const effectiveRadius = Math.max(0, radius);
   const dim = 1 - Math.max(0, Math.min(100, opacity)) / 100;
+  const edgeFade =
+    "linear-gradient(90deg, transparent 0, #000 12%, #000 88%, transparent 100%)";
 
   return (
     <div
@@ -126,25 +152,32 @@ export function CoverflowGallery({
       role="group"
       aria-roledescription="carousel"
       onKeyDown={onKeyDown}
+      onPointerDown={onPointerDown}
+      onPointerUp={onPointerUp}
       style={{
         position: "relative",
         width: "100%",
-        height: cardHeight + 44,
+        height: cardHeight + 46,
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
-        justifyContent: "center",
-        perspective: `${PERSPECTIVE}px`,
-        overflow: "hidden",
+        justifyContent: "flex-start",
         outline: "none",
+        touchAction: "pan-y",
       }}
     >
+      {/* Stage. Masked at both edges so the cards drifting off-screen fade out
+          instead of being cut off by a hard border. The perspective lives here
+          rather than on the wrapper: a mask flattens any inherited 3D context,
+          so the cards have to be direct children of the perspective element. */}
       <div
         style={{
           position: "relative",
-          width: cardWidth,
+          width: "100%",
           height: cardHeight,
-          transformStyle: "preserve-3d",
+          perspective: `${PERSPECTIVE}px`,
+          WebkitMaskImage: edgeFade,
+          maskImage: edgeFade,
         }}
       >
         {list.map((slide, i) => {
@@ -155,10 +188,9 @@ export function CoverflowGallery({
           const visible = ax <= MAX_VISIBLE;
           const isActive = rel === 0;
           const sc = Math.max(0.4, 1 - ax * SCALE_STEP);
-          const tx = rel * (gap * 30);
+          const tx = rel * cardWidth * spread;
           const tz = -ax * DEPTH;
           const ry = -rel * tilt;
-          const rz = rel * sideTilt;
 
           return (
             <div
@@ -174,38 +206,21 @@ export function CoverflowGallery({
                 height: cardHeight,
                 borderRadius: effectiveRadius,
                 overflow: "hidden",
-                transformStyle: "preserve-3d",
                 transformOrigin: "center center",
-                transform: `translate(-50%, -50%) translateX(${tx}px) translateZ(${tz}px) rotateY(${ry}deg) rotateZ(${rz}deg) scale(${sc})`,
+                transform: `translate(-50%, -50%) translateX(${tx}px) translateZ(${tz}px) rotateY(${ry}deg) scale(${sc})`,
                 transition: transitionCss,
                 opacity: visible ? 1 : 0,
-                cursor: isActive ? "default" : "pointer",
+                zIndex: n - ax,
+                cursor: "pointer",
                 pointerEvents: visible ? "auto" : "none",
-                backgroundColor: "#1a1a1a",
+                backgroundColor: "oklch(0.88 0 0)",
                 boxShadow: isActive
-                  ? "0 22px 48px rgba(0,0,0,0.30), 0 0 0 1px rgba(255,255,255,0.10) inset"
-                  : "0 8px 20px rgba(0,0,0,0.18)",
+                  ? "0 16px 34px -10px rgba(0,0,0,0.34), 0 0 0 1px rgba(255,255,255,0.16) inset"
+                  : "0 8px 18px -8px rgba(0,0,0,0.24)",
               }}
             >
-              {/* Blurred fill so the whole photo shows without black bars */}
-              <img
-                src={slide.src}
-                alt=""
-                aria-hidden
-                draggable={false}
-                style={{
-                  position: "absolute",
-                  inset: 0,
-                  width: "100%",
-                  height: "100%",
-                  objectFit: "cover",
-                  filter: "blur(24px) brightness(0.85)",
-                  transform: "scale(1.25)",
-                  display: "block",
-                  userSelect: "none",
-                }}
-              />
-              {/* Full photo, contained */}
+              {/* The photos vary from 3:2 to ultrawide, so they're cropped to
+                  fill the card rather than letterboxed inside it. */}
               <img
                 src={slide.src}
                 alt={slide.title || ""}
@@ -215,53 +230,76 @@ export function CoverflowGallery({
                   inset: 0,
                   width: "100%",
                   height: "100%",
-                  objectFit: "contain",
+                  objectFit: "cover",
+                  objectPosition: "center",
                   display: "block",
                   userSelect: "none",
                 }}
               />
 
-              {showTitle && (
-                <>
-                  <div
-                    style={{
-                      position: "absolute",
-                      inset: 0,
-                      background:
-                        "linear-gradient(180deg, rgba(0,0,0,0) 45%, rgba(0,0,0,0.72) 100%)",
-                      pointerEvents: "none",
-                    }}
-                  />
-                  <div
-                    style={{
-                      position: "absolute",
-                      left: 18,
-                      right: 18,
-                      bottom: 16,
-                      pointerEvents: "none",
-                    }}
-                  >
+              {showTitle && slide.title && (
+                <div
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    display: "flex",
+                    flexDirection: "column",
+                    justifyContent: "flex-end",
+                    padding: "0 14px 12px",
+                    background:
+                      "linear-gradient(180deg, rgba(0,0,0,0) 52%, rgba(0,0,0,0.62) 100%)",
+                    // Captions only on the centred card; the neighbours stay clean.
+                    opacity: isActive ? 1 : 0,
+                    transition: `opacity ${duration}s ${EASE}`,
+                    pointerEvents: "none",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+                    {slide.accent && (
+                      <span
+                        style={{
+                          width: 8,
+                          height: 8,
+                          borderRadius: "50%",
+                          background: slide.accent,
+                          boxShadow: "0 0 0 2px rgba(0,0,0,0.22)",
+                          flex: "none",
+                        }}
+                      />
+                    )}
                     <span
                       style={{
-                        color: titleColor,
-                        fontSize: 20,
+                        color: "#fff",
+                        fontSize: 16,
                         fontWeight: 700,
-                        lineHeight: "1.1em",
-                        letterSpacing: "-0.02em",
-                        textShadow: "0 2px 10px rgba(0,0,0,0.4)",
+                        letterSpacing: "-0.01em",
+                        textShadow: "0 1px 6px rgba(0,0,0,0.45)",
                       }}
                     >
                       {slide.title}
                     </span>
                   </div>
-                </>
+                  {slide.subtitle && (
+                    <span
+                      style={{
+                        marginTop: 2,
+                        color: "rgba(255,255,255,0.85)",
+                        fontSize: 12,
+                        fontWeight: 500,
+                        textShadow: "0 1px 6px rgba(0,0,0,0.45)",
+                      }}
+                    >
+                      {slide.subtitle}
+                    </span>
+                  )}
+                </div>
               )}
 
               <div
                 style={{
                   position: "absolute",
                   inset: 0,
-                  background: "#000000",
+                  background: "oklch(0.18 0 0)",
                   opacity: isActive ? 0 : dim,
                   transition: `opacity ${duration}s ${EASE}`,
                   pointerEvents: "none",
@@ -273,24 +311,25 @@ export function CoverflowGallery({
       </div>
 
       {/* Dots */}
-      <div style={{ display: "flex", gap: 7, marginTop: 14 }}>
+      <div style={{ display: "flex", gap: 6, marginTop: 16 }}>
         {list.map((_, i) => (
           <button
             key={i}
             aria-label={`Go to slide ${i + 1}`}
+            aria-current={i === active}
             onClick={() => {
               if (lockRef.current) return;
               lock();
               setActive(i);
             }}
             style={{
-              width: i === active ? 20 : 7,
-              height: 7,
+              width: i === active ? 18 : 6,
+              height: 6,
               borderRadius: 999,
               border: "none",
               padding: 0,
               cursor: "pointer",
-              background: i === active ? "var(--ink, #1a1a1a)" : "oklch(0.82 0 0)",
+              background: i === active ? "var(--ink-soft)" : "oklch(0.86 0 0)",
               transition: "width 0.3s ease, background 0.3s ease",
             }}
           />

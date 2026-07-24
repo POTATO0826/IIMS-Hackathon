@@ -9,6 +9,13 @@ const noteColor: Record<Coop["status"], string> = {
   healthy: "var(--green-ink)",
 };
 
+/** Photo for each coop, used by the slideshow at the top of the screen. */
+const coopPhoto: Record<string, string> = {
+  new: "newcoop.png",
+  riverside: "Riversidecoop.png",
+  home: "Homecoop.png",
+};
+
 interface FarmScreenProps {
   onOpenCoop: (coopId: string) => void;
   onAddCoop: () => void;
@@ -17,6 +24,17 @@ interface FarmScreenProps {
 export function FarmScreen({ onOpenCoop, onAddCoop }: FarmScreenProps) {
   const totalCoops = farms.reduce((sum, f) => sum + f.coops, 0);
   const totalChickens = farms.reduce((sum, f) => sum + f.chickens, 0);
+
+  const photographed = coops.flatMap((coop) => {
+    const src = coopPhoto[coop.id];
+    return src ? [{ coop, src }] : [];
+  });
+  const slides = photographed.map(({ coop, src }) => ({
+    src,
+    title: coop.name,
+    subtitle: `${coop.chickens} chickens · ${coop.note}`,
+    accent: statusColor[coop.status],
+  }));
 
   return (
     <>
@@ -31,9 +49,16 @@ export function FarmScreen({ onOpenCoop, onAddCoop }: FarmScreenProps) {
         </div>
       </div>
 
-      {/* Farm photo slideshow */}
-      <div style={{ padding: "16px 20px 0" }}>
-        <CoverflowGallery />
+      {/* Coop photo slideshow — runs edge to edge so the side cards can drift
+          off and fade out rather than stopping at a padded margin. */}
+      <div style={{ padding: "14px 0 0" }}>
+        <CoverflowGallery
+          slides={slides}
+          onSelect={(i) => {
+            const picked = photographed[i];
+            if (picked) onOpenCoop(picked.coop.id);
+          }}
+        />
       </div>
 
       {/* Farm switcher */}

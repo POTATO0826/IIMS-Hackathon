@@ -89,24 +89,26 @@ export function CoopView({ coopId, onBack }: CoopViewProps) {
 
         <LiveCamera frames={frames} flagged={flagged} />
 
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 10,
-            marginTop: 12,
-            background: "var(--red-soft)",
-            borderRadius: 12,
-            padding: "12px 14px",
-          }}
-        >
-          <span
-            style={{ width: 11, height: 11, borderRadius: "50%", background: "var(--red)", flex: "none" }}
-          />
-          <div style={{ fontSize: 14, fontWeight: 600, color: "var(--red-ink)", lineHeight: 1.4 }}>
-            6 chickens marked in red are moving less than usual
+        {flagged > 0 && (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 10,
+              marginTop: 12,
+              background: "var(--red-soft)",
+              borderRadius: 12,
+              padding: "12px 14px",
+            }}
+          >
+            <span
+              style={{ width: 11, height: 11, borderRadius: "50%", background: "var(--red)", flex: "none" }}
+            />
+            <div style={{ fontSize: 14, fontWeight: 600, color: "var(--red-ink)", lineHeight: 1.4 }}>
+              {flagged} chickens marked in red are moving less than usual
+            </div>
           </div>
-        </div>
+        )}
 
         <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 10 }}>
           <span style={{ fontSize: 14, fontWeight: 600, color: "var(--ink-soft)", flex: "none" }}>

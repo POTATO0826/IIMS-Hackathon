@@ -124,6 +124,48 @@ export function PlayIcon({ size = 16, color = "currentColor", style }: IconProps
   );
 }
 
+export function PauseIcon({ size = 16, color = "currentColor", style }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill={color} style={style}>
+      <rect x="6" y="5" width="4" height="14" rx="1" />
+      <rect x="14" y="5" width="4" height="14" rx="1" />
+    </svg>
+  );
+}
+
+/** Four corner arrows — opens the fullscreen camera view. */
+export function ExpandIcon({ size = 18, color = "currentColor", style }: IconProps) {
+  return (
+    <svg {...base(size, color, style)} strokeWidth={2.2}>
+      <path d="M9 4H4v5" />
+      <path d="M15 4h5v5" />
+      <path d="M9 20H4v-5" />
+      <path d="M15 20h5v-5" />
+    </svg>
+  );
+}
+
+/** Four inward arrows — leaves the fullscreen camera view. */
+export function MinimizeIcon({ size = 18, color = "currentColor", style }: IconProps) {
+  return (
+    <svg {...base(size, color, style)} strokeWidth={2.2}>
+      <path d="M4 9h5V4" />
+      <path d="M20 9h-5V4" />
+      <path d="M4 15h5v5" />
+      <path d="M20 15h-5v5" />
+    </svg>
+  );
+}
+
+export function CloseIcon({ size = 20, color = "currentColor", style }: IconProps) {
+  return (
+    <svg {...base(size, color, style)} strokeWidth={2.2}>
+      <path d="M6 6l12 12" />
+      <path d="M18 6L6 18" />
+    </svg>
+  );
+}
+
 export function TrashIcon({ size = 20, color = "currentColor", style }: IconProps) {
   return (
     <svg {...base(size, color, style)}>
