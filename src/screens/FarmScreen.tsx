@@ -1,5 +1,5 @@
 import { farms, coops, statusColor, type Coop } from "../data";
-import { FarmMap } from "../components/FarmMap";
+import { CoverflowGallery } from "../components/CoverflowGallery";
 import { Logo } from "../components/Logo";
 import { CheckIcon, ChevronRightIcon, PlusIcon } from "../components/icons";
 
@@ -15,6 +15,9 @@ interface FarmScreenProps {
 }
 
 export function FarmScreen({ onOpenCoop, onAddCoop }: FarmScreenProps) {
+  const totalCoops = farms.reduce((sum, f) => sum + f.coops, 0);
+  const totalChickens = farms.reduce((sum, f) => sum + f.chickens, 0);
+
   return (
     <>
       {/* Header */}
@@ -24,13 +27,13 @@ export function FarmScreen({ onOpenCoop, onAddCoop }: FarmScreenProps) {
           Sita's farms
         </div>
         <div style={{ fontSize: 14, color: "var(--muted)", marginTop: 2 }}>
-          2 farms · 5 coops · Thursday 24 July
+          {farms.length} farms · {totalCoops} coops · {totalChickens} chickens · Saturday 25 July
         </div>
       </div>
 
-      {/* 2D farm map */}
-      <div style={{ padding: "12px 20px 0" }}>
-        <FarmMap coops={coops} onSelect={onOpenCoop} />
+      {/* Farm photo slideshow */}
+      <div style={{ padding: "16px 20px 0" }}>
+        <CoverflowGallery />
       </div>
 
       {/* Farm switcher */}

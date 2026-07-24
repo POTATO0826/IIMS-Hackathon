@@ -1,31 +1,20 @@
 import { coops } from "../data";
-import { ChevronLeftIcon, VideoIcon, WaterIcon, ArrowUpIcon } from "../components/icons";
+import { ChevronLeftIcon, VideoIcon, ArrowUpIcon } from "../components/icons";
+import { LiveCamera } from "../components/LiveCamera";
+import { newCoopFrames, restFrames } from "../liveFrames";
 
 interface CoopViewProps {
   coopId: string;
   onBack: () => void;
 }
 
-// Fixed positions for the little "chickens" on the live-camera map.
-const redDots = [
-  { left: 30, top: 32 },
-  { left: 72, top: 60 },
-  { left: 28, top: 102 },
-  { left: 74, top: 136 },
-  { left: 124, top: 40 },
-  { left: 122, top: 110 },
-];
-const greenDots = [
-  { right: 106, top: 36 },
-  { right: 52, top: 62 },
-  { right: 110, top: 98 },
-  { right: 44, top: 122 },
-  { right: 80, top: 150 },
-  { right: 140, top: 140 },
-];
-
 export function CoopView({ coopId, onBack }: CoopViewProps) {
   const coop = coops.find((c) => c.id === coopId) ?? coops[0]!;
+
+  // New coop plays Data2 frames 198–212; the other coops play frames 0–100.
+  const frames = coop.id === "new" ? newCoopFrames : restFrames;
+  // Care coops flag a subset of chickens red as "moving less than usual".
+  const flagged = coop.status === "care" ? 6 : 0;
 
   return (
     <>
@@ -98,64 +87,7 @@ export function CoopView({ coopId, onBack }: CoopViewProps) {
           Inside the coop · live camera
         </div>
 
-        <div
-          style={{
-            position: "relative",
-            height: 190,
-            background: "oklch(0.96 0.008 95)",
-            borderRadius: 14,
-            marginTop: 12,
-          }}
-        >
-          {redDots.map((d, i) => (
-            <span
-              key={`r${i}`}
-              style={{
-                position: "absolute",
-                left: d.left,
-                top: d.top,
-                width: 14,
-                height: 14,
-                borderRadius: "50%",
-                background: "var(--red)",
-                boxShadow: "0 0 0 4px var(--red-soft)",
-              }}
-            />
-          ))}
-          {greenDots.map((d, i) => (
-            <span
-              key={`g${i}`}
-              style={{
-                position: "absolute",
-                right: d.right,
-                top: d.top,
-                width: 12,
-                height: 12,
-                borderRadius: "50%",
-                background: "var(--green)",
-              }}
-            />
-          ))}
-          <span
-            style={{
-              position: "absolute",
-              right: 12,
-              bottom: 10,
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 6,
-              background: "var(--card)",
-              borderRadius: 999,
-              padding: "5px 10px",
-              fontSize: 12,
-              fontWeight: 600,
-              color: "oklch(0.45 0 0)",
-            }}
-          >
-            <WaterIcon color="oklch(0.45 0 0)" />
-            water
-          </span>
-        </div>
+        <LiveCamera frames={frames} flagged={flagged} />
 
         <div
           style={{
