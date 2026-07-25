@@ -118,7 +118,9 @@ export function CoopView({ coopId, onBack }: CoopViewProps) {
             {coop.chickens} chickens · {coop.breed}
           </div>
         </div>
-        <StatusPill status={coop.status} />
+        {/* Small pill here: the 24px coop name is the header's anchor, and the
+         *  full-size pill crowded it. */}
+        <StatusPill status={coop.status} size="sm" />
       </div>
 
       {/* Live camera card */}
@@ -217,28 +219,7 @@ export function CoopView({ coopId, onBack }: CoopViewProps) {
           </button>
         </div>
 
-        {cameraView === "inside" && flagged > 0 && (
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 10,
-              marginTop: 12,
-              background: "var(--red-soft)",
-              borderRadius: 12,
-              padding: "12px 14px",
-            }}
-          >
-            <span
-              style={{ width: 11, height: 11, borderRadius: "50%", background: "var(--red)", flex: "none" }}
-            />
-            <div style={{ fontSize: 14, fontWeight: 600, color: "var(--red-ink)", lineHeight: 1.4 }}>
-              {flagged} birds marked in red need a closer look
-            </div>
-          </div>
-        )}
-
-        <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 10 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 12 }}>
           <span style={{ fontSize: 14, fontWeight: 600, color: "var(--ink-soft)", flex: "none" }}>
             Activity today
           </span>
@@ -325,25 +306,8 @@ function FinchChat({ scenario, frames }: { scenario: CoopScenario; frames: LiveF
 
   return (
     <>
-      {/* Quiet disclaimer, in the reference's centered style */}
-      <div style={{ padding: "22px 28px 6px" }}>
-        <p
-          style={{
-            margin: 0,
-            fontSize: 14,
-            lineHeight: 1.7,
-            color: "var(--muted-2)",
-            textAlign: "center",
-          }}
-        >
-          Ask Finch answers with AI, from what the cameras see and general poultry care. It checks the
-          cheapest, free fixes first. Replies can be wrong and aren't a diagnosis — for a sick bird,
-          contact your vet or the district livestock office.
-        </p>
-      </div>
-
       {/* Chat thread */}
-      <div style={{ display: "flex", flexDirection: "column", gap: 20, padding: "16px 20px 4px" }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 20, padding: "22px 20px 4px" }}>
         {messages.map((m) => (
           <MessageView key={m.id} message={m} scenario={scenario} frames={frames} />
         ))}

@@ -257,6 +257,37 @@ export const markDelivered = mutation({
   },
 });
 
+/** The latest check-up for one group, newest first.
+ *
+ *  Every group has one of these from the moment it is registered, whereas a
+ *  group only has Q&A once somebody has asked something — so this is what the
+ *  Messages tab can always show as the group's summary. */
+export const latestForGroup = query({
+  args: { groupJid: v.string(), limit: v.optional(v.number()) },
+  handler: async (ctx, { groupJid, limit }) => {
+    const group = await ctx.db
+      .query("groups")
+      .withIndex("by_jid", (q) => q.eq("jid", groupJid))
+      .unique();
+    if (!group) return [];
+
+    const rows = await ctx.db
+      .query("digests")
+      .withIndex("by_group_date", (q) => q.eq("groupId", group._id))
+      .order("desc")
+      .take(limit ?? 3);
+
+    return rows.map((d) => ({
+      id: d._id,
+      date: d.date,
+      status: d.status,
+      lines: d.lines,
+      delivered: d.delivered,
+      sentAt: d.sentAt ? timeLabel(d.sentAt) : null,
+    }));
+  },
+});
+
 /** Today's digest for each group — shown in the app so the farmer sees exactly
  *  what went out. */
 export const forDate = query({

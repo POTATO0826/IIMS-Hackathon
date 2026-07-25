@@ -35,6 +35,15 @@ type MessageRow = {
   kind?: "chat" | "answer" | "alert" | "digest";
 };
 
+type DigestRow = {
+  id: string;
+  date: string;
+  status: HealthStatus;
+  lines: string[];
+  delivered: boolean;
+  sentAt: string | null;
+};
+
 /** Device-local clock. The backend's own labels are in farm time (Nepal), which
  *  reads as wrong next to a phone showing local time. */
 const clock = (ts: number) =>
@@ -48,6 +57,14 @@ export function GroupDetailScreen({ groupId, onBack }: GroupDetailScreenProps) {
   const messages = useQuery(api.messages.listByGroup, { groupJid: groupId }) as
     | MessageRow[]
     | undefined;
+  // Every group has a check-up from the day it is registered, but only a group
+  // where somebody has asked something has Q&A — so this is the summary a
+  // quiet coop group can still show.
+  const digests = useQuery(api.digests.latestForGroup, {
+    groupJid: groupId,
+    limit: 1,
+  }) as DigestRow[] | undefined;
+  const summary = digests?.[0];
 
   const group = groups?.find((g) => g.jid === groupId);
   const platform = platformOf(groupId);
@@ -158,8 +175,9 @@ export function GroupDetailScreen({ groupId, onBack }: GroupDetailScreenProps) {
           </div>
 
           <div style={{ display: "flex", flexDirection: "column", gap: 12, padding: "14px 20px 24px" }}>
+            {summary && <SummaryCard digest={summary} />}
             {qa?.length === 0 && (
-              <Empty text="No questions yet. Ask Finch something in the chat." />
+              <Empty text="No questions asked here yet. Ask Finch something in the chat." />
             )}
             {qa?.map((item) => <QACard key={item._id} qa={item} />)}
           </div>
@@ -171,6 +189,62 @@ export function GroupDetailScreen({ groupId, onBack }: GroupDetailScreenProps) {
         </div>
       )}
     </>
+  );
+}
+
+/** The group's latest check-up, rendered as its standing summary. The heading
+ *  line is pulled out of the body so the card reads as a card rather than as a
+ *  pasted chat message. */
+function SummaryCard({ digest }: { digest: DigestRow }) {
+  const [heading, subheading, ...body] = digest.lines;
+
+  return (
+    <div
+      style={{
+        background: "var(--card)",
+        border: "1px solid var(--border)",
+        borderLeft: `4px solid ${statusColor[digest.status]}`,
+        borderRadius: 16,
+        overflow: "hidden",
+        boxShadow: "0 1px 2px oklch(0.2 0 0 / 0.04)",
+      }}
+    >
+      <div style={{ padding: "12px 14px 8px" }}>
+        <div
+          style={{
+            fontSize: 11,
+            fontWeight: 700,
+            letterSpacing: "0.06em",
+            textTransform: "uppercase",
+            color: "var(--muted-2)",
+          }}
+        >
+          Latest check-up{digest.sentAt ? ` · sent ${digest.sentAt}` : " · not sent yet"}
+        </div>
+        <div style={{ fontSize: 15, fontWeight: 700, marginTop: 5, color: "var(--ink)" }}>
+          {heading?.replace(/^☀️\s*/, "")}
+        </div>
+        {subheading && (
+          <div style={{ fontSize: 12.5, color: "var(--muted)", marginTop: 1 }}>{subheading}</div>
+        )}
+      </div>
+
+      <div
+        style={{
+          margin: "0 14px 14px",
+          padding: "10px 12px",
+          background: "var(--card-soft)",
+          border: "1px solid var(--border)",
+          borderRadius: 12,
+          fontSize: 13,
+          lineHeight: 1.5,
+          whiteSpace: "pre-wrap",
+          color: "var(--ink-soft)",
+        }}
+      >
+        {body.join("\n").trim()}
+      </div>
+    </div>
   );
 }
 
