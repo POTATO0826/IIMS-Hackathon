@@ -9,11 +9,12 @@ const noteColor: Record<Coop["status"], string> = {
   healthy: "var(--green-ink)",
 };
 
-/** Photo for each coop, used by the slideshow at the top of the screen. */
+/** Photo for each coop, used by the slideshow at the top of the screen.
+ *  Files live in /public. Real farm photos chosen for the demo. */
 const coopPhoto: Record<string, string> = {
-  new: "newcoop.png",
-  riverside: "Riversidecoop.png",
-  home: "Homecoop.png",
+  new: "new-coop.jpg",
+  riverside: "riverside-coop.jpg",
+  home: "home-coop.jpg",
 };
 
 interface FarmScreenProps {

@@ -260,6 +260,12 @@ export interface CoopInsight {
   behaviour: { text: string; trend: Trend };
   feeding: { text: string; trend: Trend };
   environment: { text: string; trend: Trend };
+  /** Species + how old the flock is (in days), for the environment panel. */
+  flock: { species: string; ageDays: number };
+  /** Coop floor area, ft². Combined with `chickens` gives stocking density. */
+  space: { areaSqFt: number };
+  /** Measured coop climate. Compared against the ideal band for the flock age. */
+  climate: { tempC: number; humidityPct: number };
   summary: string;
   /** Which WhatsApp group this coop's summary was sent into, and when. */
   group: string;
@@ -279,6 +285,9 @@ export const coopInsights: CoopInsight[] = [
     behaviour: { text: "6 sitting still, puffed feathers", trend: "bad" },
     feeding: { text: "Eating low for 2 days", trend: "bad" },
     environment: { text: "Cold night expected tonight", trend: "watch" },
+    flock: { species: "Kadaknath", ageDays: 45 },
+    space: { areaSqFt: 20 },
+    climate: { tempC: 14, humidityPct: 72 },
     summary: "Behaviour changed sharply — vet visit arranged for tomorrow.",
     group: "Chitwan farm group",
     sentAt: "7:12 am",
@@ -295,6 +304,9 @@ export const coopInsights: CoopInsight[] = [
     behaviour: { text: "Active, moving normally", trend: "good" },
     feeding: { text: "4 eating less since Tuesday", trend: "watch" },
     environment: { text: "Shelter dry, temperature fine", trend: "good" },
+    flock: { species: "Giriraja", ageDays: 60 },
+    space: { areaSqFt: 55 },
+    climate: { tempC: 22, humidityPct: 60 },
     summary: "Mostly settled, but feeding is slightly down — watching today.",
     group: "Chitwan farm group",
     sentAt: "7:12 am",
@@ -311,6 +323,9 @@ export const coopInsights: CoopInsight[] = [
     behaviour: { text: "Active and lively all day", trend: "good" },
     feeding: { text: "Eating well, water topped up", trend: "good" },
     environment: { text: "Coop covered for the night", trend: "good" },
+    flock: { species: "Sakini (local)", ageDays: 90 },
+    space: { areaSqFt: 80 },
+    climate: { tempC: 23, humidityPct: 55 },
     summary: "All 24 chickens taken care of and healthy this week.",
     group: "Chitwan farm group",
     sentAt: "7:12 am",

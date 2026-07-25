@@ -1,12 +1,39 @@
+import { useEffect, useRef, useState } from "react";
 import { coops } from "../data";
-import { ChevronLeftIcon, VideoIcon, ArrowUpIcon } from "../components/icons";
+import {
+  ChevronLeftIcon,
+  VideoIcon,
+  ArrowUpRightIcon,
+  ChickIcon,
+  BookIcon,
+  CheckSmallIcon,
+} from "../components/icons";
 import { LiveCamera } from "../components/LiveCamera";
+import { FinchClip } from "../components/FinchClip";
+import { StatusPill } from "../components/StatusPill";
 import { newCoopFrames, restFrames } from "../liveFrames";
+import { knowledge } from "../finchKnowledge";
+import {
+  respondTo,
+  openingMessages,
+  openingSuggestions,
+  type ChatMessage,
+  type FinchReply,
+} from "../finchScript";
 
 interface CoopViewProps {
   coopId: string;
   onBack: () => void;
 }
+
+/** Activity read shown under the camera, derived from the coop's status. */
+const activityByStatus = {
+  care: { filled: 2, level: "Low", color: "var(--red)", ink: "var(--red-ink)" },
+  watch: { filled: 3, level: "Fair", color: "var(--amber)", ink: "var(--amber-ink)" },
+  healthy: { filled: 5, level: "High", color: "var(--green)", ink: "var(--green-ink)" },
+} as const;
+
+const CLIP_TIME = "today · 6:17 am";
 
 export function CoopView({ coopId, onBack }: CoopViewProps) {
   const coop = coops.find((c) => c.id === coopId) ?? coops[0]!;
@@ -15,6 +42,7 @@ export function CoopView({ coopId, onBack }: CoopViewProps) {
   const frames = coop.id === "new" ? newCoopFrames : restFrames;
   // Care coops flag a subset of chickens red as "moving less than usual".
   const flagged = coop.status === "care" ? 6 : 0;
+  const activity = activityByStatus[coop.status];
 
   return (
     <>
@@ -26,49 +54,34 @@ export function CoopView({ coopId, onBack }: CoopViewProps) {
             width: 44,
             height: 44,
             borderRadius: "50%",
-            background: "oklch(0.95 0 0)",
+            background: "var(--warm-2)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
             flex: "none",
-            border: "none",
+            border: "1px solid var(--warm-border)",
           }}
         >
           <ChevronLeftIcon color="var(--ink)" />
         </button>
-        <div style={{ flex: 1 }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 24, fontWeight: 700, letterSpacing: "-0.02em" }}>{coop.name}</div>
           <div style={{ fontSize: 14, color: "var(--muted)", whiteSpace: "nowrap" }}>
-            {coop.chickens} chickens
+            {coop.chickens} chickens · {coop.breed}
           </div>
         </div>
-        <span
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: 7,
-            background: "var(--red-soft)",
-            color: "var(--red-ink)",
-            fontSize: 14,
-            fontWeight: 600,
-            padding: "8px 14px",
-            borderRadius: 999,
-            flex: "none",
-          }}
-        >
-          <span style={{ width: 9, height: 9, borderRadius: "50%", background: "var(--red)" }} />
-          Needs care
-        </span>
+        <StatusPill status={coop.status} />
       </div>
 
       {/* Live camera card */}
       <div
         style={{
           margin: "12px 20px 0",
-          background: "var(--card-soft)",
-          border: "1px solid var(--border)",
+          background: "var(--warm-1)",
+          border: "1px solid var(--warm-border)",
           borderRadius: 20,
           padding: 16,
+          boxShadow: "var(--shadow-card)",
         }}
       >
         <div
@@ -105,7 +118,7 @@ export function CoopView({ coopId, onBack }: CoopViewProps) {
               style={{ width: 11, height: 11, borderRadius: "50%", background: "var(--red)", flex: "none" }}
             />
             <div style={{ fontSize: 14, fontWeight: 600, color: "var(--red-ink)", lineHeight: 1.4 }}>
-              {flagged} chickens marked in red are moving less than usual
+              {flagged} birds marked in red are moving less than usual
             </div>
           </div>
         )}
@@ -122,84 +135,366 @@ export function CoopView({ coopId, onBack }: CoopViewProps) {
                   flex: 1,
                   height: 10,
                   borderRadius: 999,
-                  background: i < 2 ? "var(--red)" : "oklch(0.93 0 0)",
+                  background: i < activity.filled ? activity.color : "oklch(0.93 0 0)",
                 }}
               />
             ))}
           </span>
-          <span style={{ fontSize: 14, fontWeight: 700, color: "var(--red-ink)", flex: "none" }}>
-            Low
+          <span style={{ fontSize: 14, fontWeight: 700, color: activity.ink, flex: "none" }}>
+            {activity.level}
           </span>
         </div>
       </div>
 
-      {/* Ask Finch header */}
-      <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "18px 20px 4px" }}>
-        <FinchAvatar size={32} />
-        <div style={{ fontSize: 16, fontWeight: 700 }}>Ask Finch about this coop</div>
+      <FinchChat coopName={coop.name} frames={frames} flagged={flagged} />
+    </>
+  );
+}
+
+// ---- The chat -----------------------------------------------------------
+
+function FinchChat({
+  coopName,
+  frames,
+  flagged,
+}: {
+  coopName: string;
+  frames: typeof newCoopFrames;
+  flagged: number;
+}) {
+  const [messages, setMessages] = useState<ChatMessage[]>(openingMessages);
+  // null = not thinking; "" = plain dots; string = a status line + dots.
+  const [thinking, setThinking] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [suggestions, setSuggestions] = useState<string[]>(openingSuggestions);
+  const [input, setInput] = useState("");
+
+  const idRef = useRef(100);
+  const timers = useRef<number[]>([]);
+  const bottomRef = useRef<HTMLDivElement>(null);
+  const interacted = useRef(false);
+
+  // Clear any pending "thinking" timers if the coop page closes mid-answer.
+  useEffect(() => {
+    const t = timers.current;
+    return () => t.forEach(clearTimeout);
+  }, []);
+
+  // Keep the newest message in view — but not on first paint, so opening the
+  // page doesn't scroll straight past the camera.
+  useEffect(() => {
+    if (!interacted.current) return;
+    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages, thinking]);
+
+  const send = (raw: string) => {
+    const text = raw.trim();
+    if (!text || busy) return;
+    interacted.current = true;
+    setInput("");
+    setSuggestions([]);
+    setMessages((m) => [...m, { id: ++idRef.current, role: "user", kind: "text", text }]);
+    setBusy(true);
+
+    const beats = respondTo(text, { coopName, flagged });
+    let delay = 0;
+    beats.forEach((beat, idx) => {
+      const last = idx === beats.length - 1;
+      timers.current.push(window.setTimeout(() => setThinking(beat.think), delay));
+      delay += beat.ms;
+      timers.current.push(
+        window.setTimeout(() => {
+          setThinking(null);
+          setMessages((m) => [...m, toMessage(beat.reply, ++idRef.current)]);
+          if (last) {
+            setBusy(false);
+            setSuggestions(nextSuggestions(beat.reply));
+          }
+        }, delay),
+      );
+      if (!last) delay += 250;
+    });
+  };
+
+  return (
+    <>
+      {/* Quiet disclaimer, in the reference's centered style */}
+      <div style={{ padding: "22px 28px 6px" }}>
+        <p
+          style={{
+            margin: 0,
+            fontSize: 14,
+            lineHeight: 1.7,
+            color: "var(--muted-2)",
+            textAlign: "center",
+          }}
+        >
+          Ask Finch answers with AI, from what the cameras see and general poultry care. Replies can
+          be wrong and aren't a diagnosis — for a sick bird, please call your vet. Don't share
+          sensitive personal details.
+        </p>
       </div>
 
       {/* Chat thread */}
-      <div style={{ display: "flex", flexDirection: "column", gap: 12, padding: "12px 20px 4px" }}>
-        <FinchMessage>
-          The camera sees 6 chickens sitting still near the corner with puffed feathers. This can mean
-          they feel cold or unwell.
-        </FinchMessage>
-        <UserMessage>Is it serious?</UserMessage>
-        <FinchMessage>
-          It may be. These 6 have also eaten less for two days. A vet visit is arranged for tomorrow —
-          reply on WhatsApp if it gets worse tonight.
-        </FinchMessage>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, paddingLeft: 38 }}>
-          <Suggestion>What are puffed feathers?</Suggestion>
-          <Suggestion>What can I do now?</Suggestion>
-        </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 20, padding: "16px 20px 4px" }}>
+        {messages.map((m) => (
+          <MessageView key={m.id} message={m} frames={frames} flagged={flagged} />
+        ))}
+
+        {thinking !== null && <ThinkingBubble status={thinking} />}
+
+        {!busy && suggestions.length > 0 && (
+          <div className="fp-rise" style={{ display: "flex", flexWrap: "wrap", gap: 8, paddingLeft: 42 }}>
+            {suggestions.map((s) => (
+              <button key={s} onClick={() => send(s)} style={suggestionStyle}>
+                {s}
+              </button>
+            ))}
+          </div>
+        )}
+        <div ref={bottomRef} />
       </div>
 
-      {/* Composer */}
-      <div style={{ padding: "12px 20px 8px" }}>
-        <div
+      {/* Composer — big rounded pill, like the reference */}
+      <div style={{ padding: "18px 20px 20px" }}>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            send(input);
+          }}
           style={{
             display: "flex",
             alignItems: "center",
-            gap: 10,
-            background: "oklch(0.97 0 0)",
-            border: "1px solid var(--border)",
+            gap: 8,
+            background: "var(--card)",
+            border: "1px solid var(--warm-border)",
             borderRadius: 999,
-            padding: "8px 8px 8px 18px",
+            padding: "8px 8px 8px 22px",
+            boxShadow: "var(--shadow-card)",
           }}
         >
-          <span style={{ flex: 1, fontSize: 15, color: "var(--muted-2)" }}>Ask about this coop…</span>
-          <span
+          <input
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            placeholder="Ask about this coop…"
+            aria-label="Ask Finch about this coop"
             style={{
-              width: 40,
-              height: 40,
+              flex: 1,
+              fontSize: 16,
+              fontFamily: "inherit",
+              color: "var(--ink)",
+              background: "none",
+              border: "none",
+              outline: "none",
+              minWidth: 0,
+            }}
+          />
+          <button
+            type="submit"
+            aria-label="Send"
+            disabled={!input.trim() || busy}
+            style={{
+              width: 44,
+              height: 44,
               borderRadius: "50%",
-              background: "var(--ink)",
+              background: input.trim() && !busy ? "var(--brand)" : "var(--warm-2)",
+              border: input.trim() && !busy ? "none" : "1px solid var(--warm-border)",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
               flex: "none",
+              transition: "background 0.15s, border-color 0.15s",
             }}
           >
-            <ArrowUpIcon color="var(--card)" />
-          </span>
-        </div>
-        <div
-          style={{
-            fontSize: 12,
-            color: "var(--muted-2)",
-            textAlign: "center",
-            padding: "8px 12px 12px",
-          }}
-        >
-          Finch can make mistakes. For a sick chicken, call your vet.
-        </div>
+            <ArrowUpRightIcon
+              size={20}
+              color={input.trim() && !busy ? "var(--card)" : "var(--muted-2)"}
+            />
+          </button>
+        </form>
       </div>
     </>
   );
 }
 
+function toMessage(reply: FinchReply, id: number): ChatMessage {
+  if (reply.kind === "clip") return { id, role: "finch", kind: "clip", caption: reply.caption };
+  if (reply.kind === "knowledge") return { id, role: "finch", kind: "knowledge", entryId: reply.entryId };
+  return { id, role: "finch", kind: "text", text: reply.text };
+}
+
+function nextSuggestions(reply: FinchReply): string[] {
+  if (reply.kind === "clip") return ["Is it serious?", "What can I do now?"];
+  if (reply.kind === "knowledge") {
+    if (reply.entryId === "reducedFeeding") return ["Is the coop warm enough?", "Show me the flagged clip"];
+    if (reply.entryId === "crowding") return ["What can I do now?", "Show me the flagged clip"];
+    return ["Show me the flagged clip", "How is their feeding?"];
+  }
+  return openingSuggestions;
+}
+
+// ---- Message renderers --------------------------------------------------
+
+function MessageView({
+  message,
+  frames,
+  flagged,
+}: {
+  message: ChatMessage;
+  frames: typeof newCoopFrames;
+  flagged: number;
+}) {
+  if (message.role === "user") {
+    return (
+      <div className="fp-rise" style={{ display: "flex", justifyContent: "flex-end" }}>
+        <div
+          style={{
+            background: "var(--ink)",
+            borderRadius: "20px 20px 6px 20px",
+            padding: "11px 17px",
+            fontSize: 16,
+            lineHeight: 1.5,
+            color: "oklch(0.985 0 0)",
+            maxWidth: 260,
+          }}
+        >
+          {message.text}
+        </div>
+      </div>
+    );
+  }
+
+  // Finch messages: a small avatar beside the content, top-aligned. Plain text
+  // messages carry no bubble — just dark, roomy text, like the reference.
+  return (
+    <div className="fp-rise" style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
+      <FinchAvatar size={30} />
+      {message.kind === "text" && (
+        <div
+          style={{
+            fontSize: 17,
+            lineHeight: 1.6,
+            color: "oklch(0.18 0 0)",
+            maxWidth: 272,
+            paddingTop: 3,
+          }}
+        >
+          {message.text}
+        </div>
+      )}
+      {message.kind === "clip" && (
+        <FinchClip
+          frames={frames}
+          flagged={flagged}
+          caption={message.caption ?? "Moving less than usual"}
+          timestamp={CLIP_TIME}
+        />
+      )}
+      {message.kind === "knowledge" && <KnowledgeCard entryId={message.entryId} />}
+    </div>
+  );
+}
+
+function KnowledgeCard({ entryId }: { entryId: string }) {
+  const entry = knowledge[entryId];
+  if (!entry) return null;
+  return (
+    <div
+      style={{
+        maxWidth: 268,
+        background: "var(--brand-soft)",
+        border: "1px solid var(--warm-border)",
+        borderRadius: "16px 16px 16px 4px",
+        overflow: "hidden",
+      }}
+    >
+      {/* Source header */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 7,
+          padding: "9px 14px",
+          borderBottom: "1px solid var(--warm-border)",
+        }}
+      >
+        <BookIcon size={14} color="var(--brand-ink)" />
+        <span style={{ fontSize: 11.5, fontWeight: 700, color: "var(--brand-ink)", letterSpacing: "0.02em", flex: 1 }}>
+          From Finch's knowledge
+        </span>
+      </div>
+
+      <div style={{ padding: "12px 14px", display: "flex", flexDirection: "column", gap: 12 }}>
+        <div>
+          <div style={sectionEyebrow}>Why this happens</div>
+          <div style={{ fontSize: 14, lineHeight: 1.5, color: "oklch(0.25 0 0)", marginTop: 3 }}>
+            {entry.why}
+          </div>
+        </div>
+
+        <div>
+          <div style={sectionEyebrow}>What you can do</div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 7, marginTop: 6 }}>
+            {entry.whatToDo.map((step, i) => (
+              <div key={i} style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+                <span
+                  style={{
+                    width: 18,
+                    height: 18,
+                    borderRadius: "50%",
+                    background: "var(--brand)",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    flex: "none",
+                    marginTop: 1,
+                  }}
+                >
+                  <CheckSmallIcon size={12} color="var(--card)" />
+                </span>
+                <span style={{ fontSize: 13.5, lineHeight: 1.45, color: "oklch(0.28 0 0)" }}>{step}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div style={{ fontSize: 11.5, color: "var(--muted)", lineHeight: 1.4, borderTop: "1px solid var(--warm-border)", paddingTop: 9 }}>
+          {entry.source} · not a diagnosis — call your vet if it worsens.
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ThinkingBubble({ status }: { status: string }) {
+  return (
+    <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
+      <FinchAvatar size={30} />
+      <div style={{ display: "inline-flex", alignItems: "center", gap: 10, paddingTop: 6 }}>
+        {status && (
+          <span style={{ fontSize: 15, color: "var(--muted)", fontStyle: "italic" }}>{status}</span>
+        )}
+        <span style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>
+          {[0, 1, 2].map((i) => (
+            <span
+              key={i}
+              style={{
+                width: 7,
+                height: 7,
+                borderRadius: "50%",
+                background: "var(--brand)",
+                animation: "fp-dot 1.2s ease-in-out infinite",
+                animationDelay: `${i * 0.16}s`,
+              }}
+            />
+          ))}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/** The Finch mascot in a dark round badge — matches the FinchPoint logo mark. */
 function FinchAvatar({ size }: { size: number }) {
   return (
     <span
@@ -208,74 +503,32 @@ function FinchAvatar({ size }: { size: number }) {
         height: size,
         borderRadius: "50%",
         background: "var(--ink)",
-        color: "oklch(0.985 0 0)",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        fontSize: size < 30 ? 13 : 15,
-        fontWeight: 700,
         flex: "none",
       }}
     >
-      F
+      <ChickIcon size={Math.round(size * 0.66)} color="oklch(0.85 0.14 85)" />
     </span>
   );
 }
 
-function FinchMessage({ children }: { children: React.ReactNode }) {
-  return (
-    <div style={{ display: "flex", gap: 10, alignItems: "flex-end" }}>
-      <FinchAvatar size={28} />
-      <div
-        style={{
-          background: "oklch(0.97 0 0)",
-          borderRadius: "16px 16px 16px 4px",
-          padding: "12px 16px",
-          fontSize: 15,
-          lineHeight: 1.5,
-          color: "oklch(0.25 0 0)",
-          maxWidth: 280,
-        }}
-      >
-        {children}
-      </div>
-    </div>
-  );
-}
+const sectionEyebrow = {
+  fontSize: 10.5,
+  fontWeight: 700,
+  letterSpacing: "0.07em",
+  textTransform: "uppercase",
+  color: "var(--brand-ink)",
+} as const;
 
-function UserMessage({ children }: { children: React.ReactNode }) {
-  return (
-    <div style={{ display: "flex", justifyContent: "flex-end" }}>
-      <div
-        style={{
-          background: "var(--ink)",
-          borderRadius: "16px 16px 4px 16px",
-          padding: "12px 16px",
-          fontSize: 15,
-          lineHeight: 1.5,
-          color: "oklch(0.985 0 0)",
-          maxWidth: 260,
-        }}
-      >
-        {children}
-      </div>
-    </div>
-  );
-}
-
-function Suggestion({ children }: { children: React.ReactNode }) {
-  return (
-    <span
-      style={{
-        border: "1px solid oklch(0.87 0 0)",
-        color: "oklch(0.3 0 0)",
-        fontSize: 14,
-        fontWeight: 500,
-        padding: "9px 14px",
-        borderRadius: 999,
-      }}
-    >
-      {children}
-    </span>
-  );
-}
+const suggestionStyle = {
+  border: "1px solid var(--warm-border)",
+  background: "var(--warm-1)",
+  color: "oklch(0.3 0 0)",
+  fontSize: 14,
+  fontWeight: 500,
+  fontFamily: "inherit",
+  padding: "9px 14px",
+  borderRadius: 999,
+} as const;
