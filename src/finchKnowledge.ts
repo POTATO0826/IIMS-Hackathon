@@ -1,71 +1,91 @@
-// Finch's poultry "memory" — a small, curated knowledge base of husbandry
-// guidance the assistant draws on to explain what a sign means and what a
-// farmer can do about it.
+// Finch Point's flag library — the structured "read" the assistant returns for
+// each coop, in the house output format:
 //
-// House rules (mirrored from the real agent in convex/agent.ts):
-//   - Describe what a sign generally means; never diagnose or name a disease.
-//   - Never suggest medication or dosage.
-//   - Keep it to plain husbandry actions a carer can take today.
-//   - The vet makes the call — every card defers to them.
+//   What I see  ·  Most likely (check first)  ·  Could also be  ·  Do now  ·  vet
+//
+// House rules (from the Finch Point system prompt):
+//   - Cheap-first triage: environment & management before equipment before disease.
+//   - Every cause carries a cost tag: FREE, CHEAP, or NEEDS VET.
+//   - Never name a disease as a diagnosis. "Could also be" is a possibility only.
+//   - Every health read ends by pointing to a vet or the district livestock office.
 
-export interface KnowledgeEntry {
-  id: string;
-  title: string;
-  /** What this sign tends to mean, in general terms. */
-  why: string;
-  /** Practical, non-medical things a carer can do now. */
-  whatToDo: string[];
-  source: string;
+export type CauseTag = "FREE" | "CHEAP" | "NEEDS VET";
+
+export interface FlagCause {
+  /** The cause + a one-line check action, plain language. */
+  text: string;
+  tag: CauseTag;
 }
 
-export const knowledge: Record<string, KnowledgeEntry> = {
-  coldStress: {
-    id: "coldStress",
-    title: "Puffed feathers & sitting still",
-    why: "Birds fluff up to trap warmth and sit tight to save energy. Together, in a few birds at once, it usually points to cold — especially on a cold night or in a draughty corner.",
-    whatToDo: [
-      "Block draughts and add dry bedding so they can nestle in.",
-      "Give a warm, sheltered corner away from the wind.",
-      "Keep fresh water within easy reach so they don't have to move far.",
-      "Watch the huddled birds through the evening for any change.",
+export interface FinchFlag {
+  id: string;
+  /** "flag" = something to fix; "clear" = an all-looks-good read. */
+  tone: "flag" | "clear";
+  whatISee: string;
+  /** Ranked cheapest-first. */
+  mostLikely: FlagCause[];
+  /** Disease/other possibility — phrased as a possibility, never a diagnosis. */
+  couldAlsoBe?: string;
+  doNow: string;
+}
+
+export const flags: Record<string, FinchFlag> = {
+  // New coop — cold / temperature.
+  cold: {
+    id: "cold",
+    tone: "flag",
+    whatISee:
+      "6 birds are bunched into one corner with their feathers puffed up, sitting still while the rest of the flock moves around. Activity there is low.",
+    mostLikely: [
+      {
+        text: "Cold pulling them together — a cold night or a draught. Add a cloth layer over the frame and close the windward side.",
+        tag: "FREE",
+      },
+      { text: "Heat source off — check the brooder is on and working.", tag: "FREE" },
+      { text: "Draught from one open side — cover that side with cloth.", tag: "FREE" },
     ],
-    source: "Finch poultry knowledge · warmth & shelter",
+    couldAlsoBe:
+      "If those birds also go drowsy and off their feed and it carries on, signs like this are also seen in early illness.",
+    doNow: "Add a cloth layer on the windward side and check the heat source tonight.",
   },
-  reducedFeeding: {
-    id: "reducedFeeding",
-    title: "Eating less than usual",
-    why: "A drop in feeding across a couple of days often follows cold, stress, or crowding at the feeder. It matters most when the same birds stay off their feed.",
-    whatToDo: [
-      "Refresh feed and water — stale or fouled feed puts birds off.",
-      "Add a second feeder so shy birds aren't crowded out.",
-      "Keep the coop warm and calm so they feel settled enough to eat.",
-      "Note which birds stay off their feed to tell the vet.",
+
+  // Riverside coop — feed & water access + wet litter.
+  feedWater: {
+    id: "feedWater",
+    tone: "flag",
+    whatISee:
+      "Fewer birds at the drinker line than usual, and the litter under it looks dark and damp. A few birds are hanging back from the feeder.",
+    mostLikely: [
+      {
+        text: "Low water intake — check the drinker line for pressure, leaks or blockages.",
+        tag: "FREE",
+      },
+      {
+        text: "Wet litter from a leak — fix the leak and add dry bedding so it dries out.",
+        tag: "CHEAP",
+      },
+      {
+        text: "Feeder access — make sure feeders aren't empty or blocked, and add a point if birds crowd.",
+        tag: "CHEAP",
+      },
     ],
-    source: "Finch poultry knowledge · feeding & water",
+    couldAlsoBe:
+      "If the droppings turn loose or off-colour and this keeps up, less feed and water can also come with early illness.",
+    doNow: "Check the drinker line first, then dry out that damp patch.",
   },
-  crowding: {
-    id: "crowding",
-    title: "Not enough floor space",
-    why: "When a coop runs tight on space, birds compete at the feeder, get less rest, and warm the air unevenly. It can quietly drag activity and feeding down.",
-    whatToDo: [
-      "Give the flock more floor space or split it across two coops.",
-      "Spread feeders and drinkers so every bird can reach one.",
-      "Keep bedding dry — crowded coops get damp faster.",
+
+  // Home coop — healthy read + a midday-heat watch item.
+  heatWatch: {
+    id: "heatWatch",
+    tone: "clear",
+    whatISee:
+      "The flock is active and spread evenly, with good numbers at the drinker line and dry litter underneath. This looks like a healthy shed.",
+    mostLikely: [
+      {
+        text: "Midday warmth is building — if birds start panting with open beaks or hold their wings away from the body, remove a cloth layer to let more air through.",
+        tag: "FREE",
+      },
     ],
-    source: "Finch poultry knowledge · housing & space",
-  },
-  lowActivity: {
-    id: "lowActivity",
-    title: "Low activity on the camera",
-    why: "A quiet flock isn't always unwell — birds slow down when it's cold, dim, or early. It's worth a closer look when only some birds are still while the rest move normally.",
-    whatToDo: [
-      "Compare with the flagged clip to see which birds are slow.",
-      "Check warmth, light, and that water is easy to reach.",
-      "Look again after the next feed to see if they pick up.",
-    ],
-    source: "Finch poultry knowledge · behaviour",
+    doNow: "Nothing urgent — keep the routine and watch for open-beak panting in the hottest part of the day.",
   },
 };
-
-/** The default entry when Finch is asked a general "why / what do I do" question. */
-export const DEFAULT_KNOWLEDGE_ID = "coldStress";

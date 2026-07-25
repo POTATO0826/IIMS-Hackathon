@@ -12,14 +12,8 @@ import { LiveCamera } from "../components/LiveCamera";
 import { FinchClip } from "../components/FinchClip";
 import { StatusPill } from "../components/StatusPill";
 import { newCoopFrames, restFrames } from "../liveFrames";
-import { knowledge } from "../finchKnowledge";
-import {
-  respondTo,
-  openingMessages,
-  openingSuggestions,
-  type ChatMessage,
-  type FinchReply,
-} from "../finchScript";
+import { flags, type CauseTag } from "../finchKnowledge";
+import { scenarioFor, type ChatMessage, type FinchReply, type CoopScenario } from "../finchScript";
 
 interface CoopViewProps {
   coopId: string;
@@ -33,15 +27,13 @@ const activityByStatus = {
   healthy: { filled: 5, level: "High", color: "var(--green)", ink: "var(--green-ink)" },
 } as const;
 
-const CLIP_TIME = "today · 6:17 am";
-
 export function CoopView({ coopId, onBack }: CoopViewProps) {
   const coop = coops.find((c) => c.id === coopId) ?? coops[0]!;
+  const scenario = scenarioFor(coop.id);
 
   // New coop plays Data2 frames 198–212; the other coops play frames 0–100.
   const frames = coop.id === "new" ? newCoopFrames : restFrames;
-  // Care coops flag a subset of chickens red as "moving less than usual".
-  const flagged = coop.status === "care" ? 6 : 0;
+  const flagged = scenario.flagged;
   const activity = activityByStatus[coop.status];
 
   return (
@@ -118,7 +110,7 @@ export function CoopView({ coopId, onBack }: CoopViewProps) {
               style={{ width: 11, height: 11, borderRadius: "50%", background: "var(--red)", flex: "none" }}
             />
             <div style={{ fontSize: 14, fontWeight: 600, color: "var(--red-ink)", lineHeight: 1.4 }}>
-              {flagged} birds marked in red are moving less than usual
+              {flagged} birds marked in red need a closer look
             </div>
           </div>
         )}
@@ -146,27 +138,19 @@ export function CoopView({ coopId, onBack }: CoopViewProps) {
         </div>
       </div>
 
-      <FinchChat coopName={coop.name} frames={frames} flagged={flagged} />
+      <FinchChat scenario={scenario} frames={frames} />
     </>
   );
 }
 
 // ---- The chat -----------------------------------------------------------
 
-function FinchChat({
-  coopName,
-  frames,
-  flagged,
-}: {
-  coopName: string;
-  frames: typeof newCoopFrames;
-  flagged: number;
-}) {
-  const [messages, setMessages] = useState<ChatMessage[]>(openingMessages);
+function FinchChat({ scenario, frames }: { scenario: CoopScenario; frames: typeof newCoopFrames }) {
+  const [messages, setMessages] = useState<ChatMessage[]>(scenario.opening);
   // null = not thinking; "" = plain dots; string = a status line + dots.
   const [thinking, setThinking] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [suggestions, setSuggestions] = useState<string[]>(openingSuggestions);
+  const [suggestions, setSuggestions] = useState<string[]>(scenario.suggestions);
   const [input, setInput] = useState("");
 
   const idRef = useRef(100);
@@ -196,7 +180,7 @@ function FinchChat({
     setMessages((m) => [...m, { id: ++idRef.current, role: "user", kind: "text", text }]);
     setBusy(true);
 
-    const beats = respondTo(text, { coopName, flagged });
+    const beats = scenario.respond(text);
     let delay = 0;
     beats.forEach((beat, idx) => {
       const last = idx === beats.length - 1;
@@ -208,7 +192,7 @@ function FinchChat({
           setMessages((m) => [...m, toMessage(beat.reply, ++idRef.current)]);
           if (last) {
             setBusy(false);
-            setSuggestions(nextSuggestions(beat.reply));
+            setSuggestions(scenario.nextSuggestions(beat.reply));
           }
         }, delay),
       );
@@ -229,16 +213,16 @@ function FinchChat({
             textAlign: "center",
           }}
         >
-          Ask Finch answers with AI, from what the cameras see and general poultry care. Replies can
-          be wrong and aren't a diagnosis — for a sick bird, please call your vet. Don't share
-          sensitive personal details.
+          Ask Finch answers with AI, from what the cameras see and general poultry care. It checks the
+          cheapest, free fixes first. Replies can be wrong and aren't a diagnosis — for a sick bird,
+          contact your vet or the district livestock office.
         </p>
       </div>
 
       {/* Chat thread */}
       <div style={{ display: "flex", flexDirection: "column", gap: 20, padding: "16px 20px 4px" }}>
         {messages.map((m) => (
-          <MessageView key={m.id} message={m} frames={frames} flagged={flagged} />
+          <MessageView key={m.id} message={m} scenario={scenario} frames={frames} />
         ))}
 
         {thinking !== null && <ThinkingBubble status={thinking} />}
@@ -318,31 +302,21 @@ function FinchChat({
 }
 
 function toMessage(reply: FinchReply, id: number): ChatMessage {
-  if (reply.kind === "clip") return { id, role: "finch", kind: "clip", caption: reply.caption };
-  if (reply.kind === "knowledge") return { id, role: "finch", kind: "knowledge", entryId: reply.entryId };
+  if (reply.kind === "clip") return { id, role: "finch", kind: "clip" };
+  if (reply.kind === "flag") return { id, role: "finch", kind: "flag", flagId: reply.flagId };
   return { id, role: "finch", kind: "text", text: reply.text };
-}
-
-function nextSuggestions(reply: FinchReply): string[] {
-  if (reply.kind === "clip") return ["Is it serious?", "What can I do now?"];
-  if (reply.kind === "knowledge") {
-    if (reply.entryId === "reducedFeeding") return ["Is the coop warm enough?", "Show me the flagged clip"];
-    if (reply.entryId === "crowding") return ["What can I do now?", "Show me the flagged clip"];
-    return ["Show me the flagged clip", "How is their feeding?"];
-  }
-  return openingSuggestions;
 }
 
 // ---- Message renderers --------------------------------------------------
 
 function MessageView({
   message,
+  scenario,
   frames,
-  flagged,
 }: {
   message: ChatMessage;
+  scenario: CoopScenario;
   frames: typeof newCoopFrames;
-  flagged: number;
 }) {
   if (message.role === "user") {
     return (
@@ -385,81 +359,160 @@ function MessageView({
       {message.kind === "clip" && (
         <FinchClip
           frames={frames}
-          flagged={flagged}
-          caption={message.caption ?? "Moving less than usual"}
-          timestamp={CLIP_TIME}
+          flagged={scenario.flagged}
+          caption={scenario.clip.caption}
+          timestamp={scenario.clip.timestamp}
+          tone={scenario.clip.tone}
         />
       )}
-      {message.kind === "knowledge" && <KnowledgeCard entryId={message.entryId} />}
+      {message.kind === "flag" && <FinchFlagCard flagId={message.flagId} />}
     </div>
   );
 }
 
-function KnowledgeCard({ entryId }: { entryId: string }) {
-  const entry = knowledge[entryId];
-  if (!entry) return null;
+const tagTone: Record<CauseTag, { bg: string; ink: string }> = {
+  FREE: { bg: "var(--green-soft)", ink: "var(--green-ink)" },
+  CHEAP: { bg: "var(--amber-soft)", ink: "var(--amber-ink)" },
+  "NEEDS VET": { bg: "var(--red-soft)", ink: "var(--red-ink)" },
+};
+
+function TagPill({ tag }: { tag: CauseTag }) {
+  const tone = tagTone[tag];
+  return (
+    <span
+      style={{
+        display: "inline-block",
+        fontSize: 9.5,
+        fontWeight: 800,
+        letterSpacing: "0.04em",
+        color: tone.ink,
+        background: tone.bg,
+        borderRadius: 999,
+        padding: "1px 6px",
+        verticalAlign: "middle",
+        whiteSpace: "nowrap",
+      }}
+    >
+      {tag}
+    </span>
+  );
+}
+
+/** Finch's read, in the Finch Point house format:
+ *  What I see · Most likely (check first) · Could also be · Do now · vet close. */
+function FinchFlagCard({ flagId }: { flagId: string }) {
+  const flag = flags[flagId];
+  if (!flag) return null;
+  const clear = flag.tone === "clear";
+  const headBg = clear ? "var(--green-soft)" : "var(--brand-soft)";
+  const headInk = clear ? "var(--green-ink)" : "var(--brand-ink)";
+
   return (
     <div
       style={{
-        maxWidth: 268,
-        background: "var(--brand-soft)",
+        maxWidth: 274,
+        background: "var(--warm-1)",
         border: "1px solid var(--warm-border)",
         borderRadius: "16px 16px 16px 4px",
         overflow: "hidden",
       }}
     >
-      {/* Source header */}
+      {/* Header */}
       <div
         style={{
           display: "flex",
           alignItems: "center",
           gap: 7,
           padding: "9px 14px",
+          background: headBg,
           borderBottom: "1px solid var(--warm-border)",
         }}
       >
-        <BookIcon size={14} color="var(--brand-ink)" />
-        <span style={{ fontSize: 11.5, fontWeight: 700, color: "var(--brand-ink)", letterSpacing: "0.02em", flex: 1 }}>
-          From Finch's knowledge
+        <BookIcon size={14} color={headInk} />
+        <span style={{ fontSize: 11.5, fontWeight: 700, color: headInk, letterSpacing: "0.02em", flex: 1 }}>
+          {clear ? "Finch's read · looks good" : "Finch's read"}
         </span>
       </div>
 
       <div style={{ padding: "12px 14px", display: "flex", flexDirection: "column", gap: 12 }}>
+        {/* What I see */}
         <div>
-          <div style={sectionEyebrow}>Why this happens</div>
+          <div style={sectionEyebrow}>What I see</div>
           <div style={{ fontSize: 14, lineHeight: 1.5, color: "oklch(0.25 0 0)", marginTop: 3 }}>
-            {entry.why}
+            {flag.whatISee}
           </div>
         </div>
 
+        {/* Most likely — check first */}
         <div>
-          <div style={sectionEyebrow}>What you can do</div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 7, marginTop: 6 }}>
-            {entry.whatToDo.map((step, i) => (
+          <div style={sectionEyebrow}>{clear ? "Worth a glance" : "Most likely — check first"}</div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 9, marginTop: 6 }}>
+            {flag.mostLikely.map((c, i) => (
               <div key={i} style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
-                <span
-                  style={{
-                    width: 18,
-                    height: 18,
-                    borderRadius: "50%",
-                    background: "var(--brand)",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    flex: "none",
-                    marginTop: 1,
-                  }}
-                >
-                  <CheckSmallIcon size={12} color="var(--card)" />
+                <span style={rankBadge}>
+                  {clear ? <CheckSmallIcon size={12} color="var(--card)" /> : i + 1}
                 </span>
-                <span style={{ fontSize: 13.5, lineHeight: 1.45, color: "oklch(0.28 0 0)" }}>{step}</span>
+                <div style={{ flex: 1, fontSize: 13.5, lineHeight: 1.45, color: "oklch(0.28 0 0)" }}>
+                  {c.text} <TagPill tag={c.tag} />
+                </div>
               </div>
             ))}
           </div>
         </div>
 
-        <div style={{ fontSize: 11.5, color: "var(--muted)", lineHeight: 1.4, borderTop: "1px solid var(--warm-border)", paddingTop: 9 }}>
-          {entry.source} · not a diagnosis — call your vet if it worsens.
+        {/* Could also be */}
+        {flag.couldAlsoBe && (
+          <div>
+            <div style={sectionEyebrow}>Could also be</div>
+            <div style={{ fontSize: 13.5, lineHeight: 1.45, color: "var(--muted)", marginTop: 3 }}>
+              {flag.couldAlsoBe}
+            </div>
+          </div>
+        )}
+
+        {/* Do now */}
+        <div
+          style={{
+            display: "flex",
+            gap: 9,
+            alignItems: "flex-start",
+            background: "var(--warm-tint)",
+            border: "1px solid var(--warm-border)",
+            borderRadius: 10,
+            padding: "9px 11px",
+          }}
+        >
+          <span
+            style={{
+              fontSize: 10.5,
+              fontWeight: 800,
+              color: headInk,
+              textTransform: "uppercase",
+              letterSpacing: "0.05em",
+              flex: "none",
+              paddingTop: 2,
+            }}
+          >
+            Do now
+          </span>
+          <span style={{ fontSize: 13.5, lineHeight: 1.45, color: "oklch(0.2 0 0)", fontWeight: 600 }}>
+            {flag.doNow}
+          </span>
+        </div>
+
+        {/* Vet close */}
+        <div
+          style={{
+            fontSize: 11.5,
+            color: "var(--muted)",
+            lineHeight: 1.4,
+            borderTop: "1px solid var(--warm-border)",
+            paddingTop: 9,
+          }}
+        >
+          {clear
+            ? "Nothing to act on now — if they go off feed or drink less, check again or call your vet."
+            : "If the free checks are fine and this continues, contact your vet or the district livestock office."}
         </div>
       </div>
     </div>
@@ -520,6 +573,21 @@ const sectionEyebrow = {
   letterSpacing: "0.07em",
   textTransform: "uppercase",
   color: "var(--brand-ink)",
+} as const;
+
+const rankBadge = {
+  width: 18,
+  height: 18,
+  borderRadius: "50%",
+  background: "var(--brand)",
+  color: "var(--card)",
+  fontSize: 11,
+  fontWeight: 800,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  flex: "none",
+  marginTop: 1,
 } as const;
 
 const suggestionStyle = {

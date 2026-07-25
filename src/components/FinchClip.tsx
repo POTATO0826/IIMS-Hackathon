@@ -14,6 +14,8 @@ interface FinchClipProps {
   flagged: number;
   caption: string;
   timestamp: string;
+  /** "flag" = red flagged clip; "good" = an all-clear read. */
+  tone?: "flag" | "good";
   /** ms between frames. */
   interval?: number;
   height?: number;
@@ -24,9 +26,14 @@ export function FinchClip({
   flagged,
   caption,
   timestamp,
+  tone = "flag",
   interval = 650,
   height = 150,
 }: FinchClipProps) {
+  const good = tone === "good";
+  const accent = good ? "var(--green)" : RED;
+  const captionBg = good ? "var(--green-soft)" : "var(--red-soft)";
+  const captionInk = good ? "var(--green-ink)" : "var(--red-ink)";
   const [i, setI] = useState(0);
 
   useEffect(() => {
@@ -51,7 +58,7 @@ export function FinchClip({
       <div style={{ position: "relative", height, background: "oklch(0.2 0 0)" }}>
         <ClipStage frame={frame} flagged={flagged} />
 
-        {/* FLAGGED badge */}
+        {/* Badge — FLAGGED (red) or LIVE (green, all-clear) */}
         <span
           style={{
             position: "absolute",
@@ -60,7 +67,7 @@ export function FinchClip({
             display: "inline-flex",
             alignItems: "center",
             gap: 6,
-            background: "var(--red)",
+            background: accent,
             color: "oklch(0.99 0 0)",
             borderRadius: 999,
             padding: "3px 9px",
@@ -70,7 +77,7 @@ export function FinchClip({
           }}
         >
           <span style={{ width: 6, height: 6, borderRadius: "50%", background: "oklch(0.99 0 0)" }} />
-          FLAGGED
+          {good ? "LIVE" : "FLAGGED"}
         </span>
 
         {/* Timestamp */}
@@ -99,11 +106,11 @@ export function FinchClip({
           alignItems: "center",
           gap: 8,
           padding: "9px 12px",
-          background: "var(--red-soft)",
+          background: captionBg,
         }}
       >
-        <span style={{ width: 9, height: 9, borderRadius: 3, background: RED, flex: "none" }} />
-        <span style={{ fontSize: 12.5, fontWeight: 600, color: "var(--red-ink)", lineHeight: 1.35 }}>
+        <span style={{ width: 9, height: 9, borderRadius: 3, background: accent, flex: "none" }} />
+        <span style={{ fontSize: 12.5, fontWeight: 600, color: captionInk, lineHeight: 1.35 }}>
           {caption}
         </span>
       </div>
