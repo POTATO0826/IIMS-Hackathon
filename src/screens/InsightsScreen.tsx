@@ -1,12 +1,11 @@
 import { useState } from "react";
 import {
-  coopInsights,
-  groupDigests,
   statusColor,
   type CoopInsight,
   type GroupDigest,
   type Trend,
 } from "../data";
+import { useData } from "../DataContext";
 import { WhatsAppIcon, ChevronRightIcon } from "../components/icons";
 
 const trendColor: Record<Trend, string> = {
@@ -17,6 +16,7 @@ const trendColor: Record<Trend, string> = {
 const trendGlyph: Record<Trend, string> = { good: "↑", watch: "→", bad: "↓" };
 
 export function InsightsScreen() {
+  const { coopInsights, groupDigests } = useData().state;
   const needCare = coopInsights.filter((c) => c.status === "care").length;
 
   return (

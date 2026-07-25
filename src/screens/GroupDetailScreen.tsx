@@ -1,196 +1,159 @@
-import { groups, statusColor, type QAItem } from "../data";
-import { ChevronLeftIcon, WhatsAppIcon } from "../components/icons";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { fetchEnvironment, sendChat, type EnvironmentReading } from "../api";
+import { statusColor } from "../data";
+import { useData } from "../DataContext";
+import { ArrowUpIcon, ChevronLeftIcon, VideoIcon, WhatsAppIcon } from "../components/icons";
 
 interface GroupDetailScreenProps {
   groupId: string;
   onBack: () => void;
+  onLoadIncident: (incidentId: string, coopId: string) => void;
 }
 
-export function GroupDetailScreen({ groupId, onBack }: GroupDetailScreenProps) {
-  const group = groups.find((g) => g.id === groupId) ?? groups[0]!;
+type ChatMessage = {
+  id: string;
+  role: "farm" | "assistant" | "user";
+  text: string;
+  label?: string;
+};
+
+const incidentMessages: ChatMessage[] = [
+  {
+    id: "alert",
+    role: "farm",
+    label: "Chitwan farm group · Finch alert",
+    text: "Abnormal chicken behaviour: chickens were repeatedly detected sitting on the raised concrete edge between 06:53 and 07:50.",
+  },
+  {
+    id: "finch-intro",
+    role: "assistant",
+    label: "Finch AI",
+    text: "I flagged an annotated 186-frame incident from New coop. Ask me to show the flagged part and I’ll load it into the camera view.",
+  },
+];
+
+export function GroupDetailScreen({ groupId, onBack, onLoadIncident }: GroupDetailScreenProps) {
+  const { groups } = useData().state;
+  const group = groups.find((item) => item.id === groupId) ?? groups[0]!;
+  const [messages, setMessages] = useState<ChatMessage[]>(
+    groupId === "chitwan" ? incidentMessages : [{ id: "hello", role: "assistant", text: "How can I help with this farm?" }],
+  );
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState(false);
+  const [environment, setEnvironment] = useState<EnvironmentReading | null>(null);
+  const [environmentState, setEnvironmentState] = useState<"loading" | "ready" | "error">("loading");
+  const endRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (groupId !== "chitwan") return;
+    fetchEnvironment("chitwan").then((reading) => {
+      setEnvironment(reading);
+      setEnvironmentState(reading ? "ready" : "error");
+    });
+  }, [groupId]);
+
+  useEffect(() => {
+    const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+    endRef.current?.scrollIntoView({ behavior, block: "nearest" });
+  }, [messages, sending]);
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    const text = draft.trim();
+    if (!text || sending) return;
+    setDraft("");
+    setError(false);
+    setSending(true);
+    setMessages((current) => [...current, { id: `user-${Date.now()}`, role: "user", text }]);
+
+    const reply = await sendChat(text, groupId);
+    if (!reply) {
+      setError(true);
+      setSending(false);
+      return;
+    }
+    setMessages((current) => [
+      ...current,
+      { id: reply.id, role: "assistant", label: "Finch AI", text: reply.message },
+    ]);
+    setSending(false);
+    if (reply.action?.type === "load_incident") {
+      window.setTimeout(() => onLoadIncident(reply.action!.incidentId, reply.action!.coopId), 650);
+    }
+  };
+
+  const weatherMessage = environment
+    ? environment.temperatureC <= 18
+      ? `It is ${Math.round(environment.temperatureC)}°C outside with ${Math.round(environment.humidityPercent)}% humidity. Cold stress is plausible, but the clip cannot confirm the cause.`
+      : `It is ${Math.round(environment.temperatureC)}°C outside with ${Math.round(environment.humidityPercent)}% humidity. This live reading does not support cold as the main cause.`
+    : environmentState === "error"
+      ? "Live outdoor reading unavailable until location sharing is enabled."
+      : "Checking the live outdoor temperature and humidity…";
 
   return (
-    <>
-      {/* Header */}
-      <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 16px" }}>
-        <button
-          onClick={onBack}
-          aria-label="Back"
-          style={{
-            width: 40,
-            height: 40,
-            borderRadius: "50%",
-            background: "oklch(0.95 0 0)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            flex: "none",
-            border: "none",
-          }}
-        >
+    <div className="fp-chat-screen">
+      <header className="fp-chat-header">
+        <button type="button" onClick={onBack} aria-label="Back" className="fp-icon-button">
           <ChevronLeftIcon color="var(--ink)" />
         </button>
-        <span
-          style={{
-            width: 40,
-            height: 40,
-            borderRadius: 12,
-            background: group.color,
-            color: "var(--card)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            fontSize: 14,
-            fontWeight: 700,
-            flex: "none",
-          }}
-        >
-          {group.initials}
-        </span>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 17, fontWeight: 700 }}>{group.name}</div>
-          <div style={{ fontSize: 13, color: "var(--muted)" }}>{group.members.join(", ")}</div>
+        <span className="fp-group-avatar" style={{ background: group.color }}>{group.initials}</span>
+        <div>
+          <strong>{group.name}</strong>
+          <small>{group.members.join(", ")}</small>
         </div>
-        <span
-          style={{ width: 12, height: 12, borderRadius: "50%", background: statusColor[group.status], flex: "none" }}
-        />
-      </div>
+        <i style={{ background: statusColor[group.status] }} />
+      </header>
 
-      {/* Detected Q&A note */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 8,
-          margin: "0 20px",
-          padding: "10px 12px",
-          background: "var(--green-soft)",
-          borderRadius: 12,
-          fontSize: 12.5,
-          color: "var(--green-ink)",
-        }}
-      >
-        <WhatsAppIcon size={14} color="var(--green-ink)" />
-        <span style={{ flex: 1 }}>
-          Finch detected {group.qa.length} questions in this group and answered them.
-        </span>
-      </div>
-
-      {/* Q&A cards */}
-      <div style={{ display: "flex", flexDirection: "column", gap: 12, padding: "14px 20px 24px" }}>
-        {group.qa.map((qa) => (
-          <QACard key={qa.id} qa={qa} />
-        ))}
-      </div>
-    </>
-  );
-}
-
-function QACard({ qa }: { qa: QAItem }) {
-  return (
-    <div
-      style={{
-        background: "var(--card)",
-        border: "1px solid var(--border)",
-        borderRadius: 16,
-        overflow: "hidden",
-        boxShadow: "0 1px 2px oklch(0.2 0 0 / 0.04)",
-      }}
-    >
-      {/* Asker + topic */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 10,
-          padding: "12px 14px",
-          borderBottom: "1px solid var(--border)",
-        }}
-      >
-        <span
-          style={{
-            width: 30,
-            height: 30,
-            borderRadius: "50%",
-            background: qa.askerColor,
-            color: "var(--card)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            fontSize: 12,
-            fontWeight: 700,
-            flex: "none",
-          }}
-        >
-          {qa.askerInitials}
-        </span>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 14, fontWeight: 700 }}>{qa.askerName}</div>
-          <div style={{ fontSize: 11.5, color: "var(--muted-2)" }}>asked · {qa.time}</div>
-        </div>
-        <span
-          style={{
-            fontSize: 11.5,
-            fontWeight: 600,
-            color: "var(--ink-soft)",
-            background: "oklch(0.95 0 0)",
-            borderRadius: 999,
-            padding: "4px 10px",
-            flex: "none",
-          }}
-        >
-          {qa.topic}
-        </span>
-      </div>
-
-      {/* Question */}
-      <div style={{ padding: "12px 14px 6px" }}>
-        <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--muted-2)", marginBottom: 6 }}>
-          Question
-        </div>
-        <div style={{ fontSize: 15, fontWeight: 600, lineHeight: 1.4, color: "var(--ink)" }}>
-          "{qa.question}"
-        </div>
-      </div>
-
-      {/* Finch's reply */}
-      <div style={{ padding: "8px 14px 14px" }}>
-        <div
-          style={{
-            display: "flex",
-            gap: 10,
-            alignItems: "flex-start",
-            background: "var(--card-soft)",
-            border: "1px solid var(--border)",
-            borderRadius: 12,
-            padding: "10px 12px",
-          }}
-        >
-          <span
-            style={{
-              width: 24,
-              height: 24,
-              borderRadius: "50%",
-              background: "var(--ink)",
-              color: "var(--card)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              fontSize: 12,
-              fontWeight: 700,
-              flex: "none",
-            }}
-          >
-            F
-          </span>
+      {groupId === "chitwan" && (
+        <section className="fp-weather-context" aria-live="polite">
+          <span className="fp-live-dot" />
           <div>
-            <div style={{ fontSize: 11.5, fontWeight: 700, color: "var(--green-ink)", marginBottom: 3 }}>
-              Finch replied
-            </div>
-            <div style={{ fontSize: 13.5, lineHeight: 1.45, color: "var(--ink-soft)" }}>{qa.reply}</div>
+            <strong>Real-time environment</strong>
+            <p>{weatherMessage}</p>
           </div>
-        </div>
+        </section>
+      )}
+
+      <div className="fp-chat-thread" aria-live="polite">
+        {messages.map((message) => (
+          <article key={message.id} className={`fp-chat-message is-${message.role}`}>
+            {message.role === "assistant" && <span className="fp-finch-avatar">F</span>}
+            {message.role === "farm" && <span className="fp-whatsapp-avatar"><WhatsAppIcon size={16} color="white" /></span>}
+            <div>
+              {message.label && <small>{message.label}</small>}
+              <p>{message.text}</p>
+              {message.id === "alert" && (
+                <span className="fp-incident-tag"><VideoIcon size={14} /> 186 frames · UI 0–185</span>
+              )}
+            </div>
+          </article>
+        ))}
+        {sending && (
+          <div className="fp-typing" role="status"><span /><span /><span /> Finch is checking…</div>
+        )}
+        {error && (
+          <div className="fp-chat-error" role="alert">
+            Finch could not connect. Your message is still visible—try sending it again.
+          </div>
+        )}
+        <div ref={endRef} />
       </div>
+
+      <div className="fp-chat-hint">Try: “Show me the flagged part”</div>
+      <form className="fp-chat-composer" onSubmit={submit}>
+        <label htmlFor="finch-message" className="sr-only">Message Finch</label>
+        <input
+          id="finch-message"
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          placeholder="Message Finch…"
+          autoComplete="off"
+        />
+        <button type="submit" disabled={!draft.trim() || sending} aria-label="Send message">
+          <ArrowUpIcon color="var(--card)" />
+        </button>
+      </form>
     </div>
   );
 }

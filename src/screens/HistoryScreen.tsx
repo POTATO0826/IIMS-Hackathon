@@ -1,4 +1,5 @@
-import { alerts, statusColor, type Alert, type AlertState, type HealthStatus } from "../data";
+import { statusColor, type Alert, type AlertState, type HealthStatus } from "../data";
+import { useData } from "../DataContext";
 
 const dotColor = (status: Alert["status"]): string =>
   status === "neutral" ? "oklch(0.78 0 0)" : statusColor[status as HealthStatus];
@@ -17,6 +18,7 @@ const stateStyles: Record<AlertState, StatePill> = {
 };
 
 export function HistoryScreen() {
+  const { alerts } = useData().state;
   // Preserve the first appearance order of each group header.
   const groups: string[] = [];
   for (const a of alerts) if (!groups.includes(a.group)) groups.push(a.group);

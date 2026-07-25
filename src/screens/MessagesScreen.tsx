@@ -1,4 +1,5 @@
-import { groups, statusColor, type Group } from "../data";
+import { statusColor, type Group } from "../data";
+import { useData } from "../DataContext";
 import { WhatsAppIcon, ChevronRightIcon } from "../components/icons";
 
 interface MessagesScreenProps {
@@ -6,6 +7,7 @@ interface MessagesScreenProps {
 }
 
 export function MessagesScreen({ onOpenGroup }: MessagesScreenProps) {
+  const { groups } = useData().state;
   const unread = groups.reduce((n, g) => n + g.unread, 0);
 
   return (

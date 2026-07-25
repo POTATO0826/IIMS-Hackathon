@@ -42,3 +42,12 @@ src/
   data.ts       Types + mock farm/coop/alert/people/insight data
   App.tsx       Tab + sub-page navigation shell
 ```
+
+## Demo media
+
+The Tier 2 feeder-camera view uses the Pexels video
+[Close-up footage of a chicken coop with several hens and a red feeder](https://www.pexels.com/video/close-up-view-of-chickens-6726895/)
+by Dr.Vivasayam YouTube Channel. It is stored locally as `public/media/feeder-pov.mp4`
+for reliable offline demos and is used under the [Pexels license](https://www.pexels.com/license/).
+The video is presentation footage only; the `Data3` COCO images remain the Tier 2 training and
+annotation dataset.

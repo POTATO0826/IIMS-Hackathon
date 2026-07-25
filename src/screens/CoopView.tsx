@@ -1,347 +1,399 @@
-import { coops } from "../data";
-import { ChevronLeftIcon, VideoIcon, WaterIcon, ArrowUpIcon } from "../components/icons";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { fetchEnvironment, fetchIncident, fetchSnapshot, type EnvironmentReading, type Incident, type Snapshot } from "../api";
+import { useData } from "../DataContext";
+import { FeederOverlay } from "../components/FeederOverlay";
+import { ChevronLeftIcon, VideoIcon } from "../components/icons";
+import { feederAssessments as bundledFeederAssessments } from "../data";
 
 interface CoopViewProps {
   coopId: string;
+  incidentId?: string;
   onBack: () => void;
 }
 
-// Fixed positions for the little "chickens" on the live-camera map.
-const redDots = [
-  { left: 30, top: 32 },
-  { left: 72, top: 60 },
-  { left: 28, top: 102 },
-  { left: 74, top: 136 },
-  { left: 124, top: 40 },
-  { left: 122, top: 110 },
-];
-const greenDots = [
-  { right: 106, top: 36 },
-  { right: 52, top: 62 },
-  { right: 110, top: 98 },
-  { right: 44, top: 122 },
-  { right: 80, top: 150 },
-  { right: 140, top: 140 },
-];
+type CameraView = "inside" | "feeder";
 
-export function CoopView({ coopId, onBack }: CoopViewProps) {
-  const coop = coops.find((c) => c.id === coopId) ?? coops[0]!;
+const FEEDER_VIDEO_URL = "/media/feeder-pov.mp4";
+const SWIPE_THRESHOLD_PX = 48;
+
+export function CoopView({ coopId, incidentId, onBack }: CoopViewProps) {
+  const { state } = useData();
+  const { coops } = state;
+  const coop = coops.find((item) => item.id === coopId) ?? coops[0]!;
+  const feederAssessment =
+    (state.feederAssessments ?? bundledFeederAssessments).find((item) => item.id === coop.id) ?? null;
+  const [activeIncidentId, setActiveIncidentId] = useState(incidentId ?? null);
+  const [incident, setIncident] = useState<Incident | null>(null);
+  const [incidentFailed, setIncidentFailed] = useState(false);
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [snapshotLoading, setSnapshotLoading] = useState(true);
+  const [environment, setEnvironment] = useState<EnvironmentReading | null>(null);
+  const [cameraView, setCameraView] = useState<CameraView>("inside");
+  const [feederLoadFailed, setFeederLoadFailed] = useState(false);
+  const [feederRetryKey, setFeederRetryKey] = useState(0);
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const swipeOrigin = useRef<{ x: number; y: number } | null>(null);
+  const streamImageRef = useRef<HTMLImageElement | null>(null);
+
+  // The MJPEG stream never ends on its own; when the <img> unmounts (switch to
+  // Feeder, incident reel, back navigation) the browser can keep the socket
+  // open, and a few stale streams exhaust Chrome's per-host connection pool —
+  // which starves the feeder <video> of a connection. Clearing src on detach
+  // aborts the stream immediately.
+  const setStreamImage = (node: HTMLImageElement | null) => {
+    if (node === null && streamImageRef.current) {
+      streamImageRef.current.src = "";
+    }
+    streamImageRef.current = node;
+  };
+
+  useEffect(() => setActiveIncidentId(incidentId ?? null), [incidentId]);
+
+  useEffect(() => {
+    setCameraView("inside");
+    setFeederLoadFailed(false);
+  }, [coopId]);
+
+  useEffect(() => {
+    if (activeIncidentId) setCameraView("inside");
+  }, [activeIncidentId]);
+
+  useEffect(() => {
+    fetchEnvironment("chitwan").then(setEnvironment);
+  }, []);
+
+  useEffect(() => {
+    if (activeIncidentId) return;
+    let cancelled = false;
+    setSnapshot(null);
+    setSnapshotLoading(true);
+    const timeout = window.setTimeout(() => {
+      if (cancelled) return;
+      setSnapshotLoading(false);
+      setCameraView("feeder");
+    }, 4000);
+
+    fetchSnapshot(coopId).then((result) => {
+      if (cancelled) return;
+      window.clearTimeout(timeout);
+      setSnapshot(result);
+      setSnapshotLoading(false);
+      if (!result) setCameraView("feeder");
+    });
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timeout);
+    };
+  }, [activeIncidentId, coopId]);
+
+  useEffect(() => {
+    if (!activeIncidentId) {
+      setIncident(null);
+      return;
+    }
+    let cancelled = false;
+    setIncident(null);
+    setIncidentFailed(false);
+    fetchIncident(activeIncidentId).then((result) => {
+      if (cancelled) return;
+      setIncident(result);
+      setIncidentFailed(!result);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeIncidentId]);
+
+  const showFeederStory = !activeIncidentId && cameraView === "feeder" && feederAssessment !== null;
+
+  const weatherContext = environment
+    ? environment.temperatureC <= 18
+      ? `${Math.round(environment.temperatureC)}°C outdoors · cold stress is plausible`
+      : `${Math.round(environment.temperatureC)}°C outdoors · cold is not supported by this reading`
+    : "Live outdoor reading unavailable";
+
+  const chooseCamera = (view: CameraView) => {
+    setCameraView(view);
+    if (view === "feeder") setFeederLoadFailed(false);
+  };
+
+  const handleSwipeStart = (event: PointerEvent<HTMLDivElement>) => {
+    if (activeIncidentId || (event.pointerType === "mouse" && event.button !== 0)) return;
+    swipeOrigin.current = { x: event.clientX, y: event.clientY };
+  };
+
+  const handleSwipeEnd = (event: PointerEvent<HTMLDivElement>) => {
+    const origin = swipeOrigin.current;
+    swipeOrigin.current = null;
+    if (!origin || activeIncidentId) return;
+
+    const deltaX = event.clientX - origin.x;
+    const deltaY = event.clientY - origin.y;
+    const isHorizontalSwipe =
+      Math.abs(deltaX) >= SWIPE_THRESHOLD_PX &&
+      Math.abs(deltaX) > Math.abs(deltaY) * 1.15;
+
+    if (!isHorizontalSwipe) return;
+    chooseCamera(deltaX > 0 ? "feeder" : "inside");
+  };
+
+  const retryFeederVideo = () => {
+    setFeederLoadFailed(false);
+    setFeederRetryKey((current) => current + 1);
+  };
 
   return (
     <>
-      {/* Header with back button + status pill */}
-      <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "14px 20px 4px" }}>
-        <button
-          onClick={onBack}
-          style={{
-            width: 44,
-            height: 44,
-            borderRadius: "50%",
-            background: "oklch(0.95 0 0)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            flex: "none",
-            border: "none",
-          }}
-        >
+      <header className="fp-coop-header">
+        <button type="button" onClick={onBack} aria-label="Back" className="fp-icon-button">
           <ChevronLeftIcon color="var(--ink)" />
         </button>
-        <div style={{ flex: 1 }}>
-          <div style={{ fontSize: 24, fontWeight: 700, letterSpacing: "-0.02em" }}>{coop.name}</div>
-          <div style={{ fontSize: 14, color: "var(--muted)", whiteSpace: "nowrap" }}>
-            {coop.chickens} chickens
-          </div>
+        <div>
+          <strong>{coop.name}</strong>
+          <small>{coop.chickens} chickens · Camera {coop.cameraOn ? "on" : "off"}</small>
         </div>
-        <span
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: 7,
-            background: "var(--red-soft)",
-            color: "var(--red-ink)",
-            fontSize: 14,
-            fontWeight: 600,
-            padding: "8px 14px",
-            borderRadius: 999,
-            flex: "none",
-          }}
-        >
-          <span style={{ width: 9, height: 9, borderRadius: "50%", background: "var(--red)" }} />
-          Needs care
-        </span>
-      </div>
+        <span className="fp-care-pill"><i /> Needs care</span>
+      </header>
 
-      {/* Live camera card */}
-      <div
-        style={{
-          margin: "12px 20px 0",
-          background: "var(--card-soft)",
-          border: "1px solid var(--border)",
-          borderRadius: 20,
-          padding: 16,
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            fontSize: 12,
-            fontWeight: 700,
-            letterSpacing: "0.08em",
-            textTransform: "uppercase",
-            color: "oklch(0.5 0 0)",
-          }}
-        >
+      <section className="fp-camera-card">
+        <div className="fp-camera-title">
           <VideoIcon color="var(--ink)" />
-          Inside the coop · live camera
-        </div>
-
-        <div
-          style={{
-            position: "relative",
-            height: 190,
-            background: "oklch(0.96 0.008 95)",
-            borderRadius: 14,
-            marginTop: 12,
-          }}
-        >
-          {redDots.map((d, i) => (
-            <span
-              key={`r${i}`}
-              style={{
-                position: "absolute",
-                left: d.left,
-                top: d.top,
-                width: 14,
-                height: 14,
-                borderRadius: "50%",
-                background: "var(--red)",
-                boxShadow: "0 0 0 4px var(--red-soft)",
-              }}
-            />
-          ))}
-          {greenDots.map((d, i) => (
-            <span
-              key={`g${i}`}
-              style={{
-                position: "absolute",
-                right: d.right,
-                top: d.top,
-                width: 12,
-                height: 12,
-                borderRadius: "50%",
-                background: "var(--green)",
-              }}
-            />
-          ))}
-          <span
-            style={{
-              position: "absolute",
-              right: 12,
-              bottom: 10,
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 6,
-              background: "var(--card)",
-              borderRadius: 999,
-              padding: "5px 10px",
-              fontSize: 12,
-              fontWeight: 600,
-              color: "oklch(0.45 0 0)",
-            }}
-          >
-            <WaterIcon color="oklch(0.45 0 0)" />
-            water
+          <span>
+            {activeIncidentId
+              ? "Flagged camera incident"
+              : cameraView === "feeder"
+                ? "Feeder close-up · Tier 2"
+                : "Inside the coop · live camera"}
           </span>
+          {activeIncidentId && <b>Finch</b>}
         </div>
 
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 10,
-            marginTop: 12,
-            background: "var(--red-soft)",
-            borderRadius: 12,
-            padding: "12px 14px",
-          }}
-        >
-          <span
-            style={{ width: 11, height: 11, borderRadius: "50%", background: "var(--red)", flex: "none" }}
-          />
-          <div style={{ fontSize: 14, fontWeight: 600, color: "var(--red-ink)", lineHeight: 1.4 }}>
-            6 chickens marked in red are moving less than usual
+        {activeIncidentId ? (
+          incident ? (
+            <IncidentReel incident={incident} onReturnLive={() => setActiveIncidentId(null)} />
+          ) : incidentFailed ? (
+            <div className="fp-camera-error" role="alert">
+              <strong>The flagged reel could not load.</strong>
+              <button type="button" onClick={() => setActiveIncidentId(null)}>Return to live camera</button>
+            </div>
+          ) : (
+            <div className="fp-camera-loading" role="status">
+              <span className="fp-spinner" /> Loading annotated frames 0–185…
+            </div>
+          )
+        ) : (
+          <>
+            <div
+              className="fp-camera-viewport"
+              onPointerDown={handleSwipeStart}
+              onPointerUp={handleSwipeEnd}
+              onPointerCancel={() => {
+                swipeOrigin.current = null;
+              }}
+            >
+              {cameraView === "inside" ? (
+                snapshotLoading ? (
+                  <div className="fp-camera-loading fp-camera-media" role="status">
+                    <span className="fp-spinner" /> Connecting to inside camera...
+                  </div>
+                ) : snapshot ? (
+                  <img
+                    ref={setStreamImage}
+                    className="fp-live-image fp-camera-media"
+                    src={`/api/coops/${coopId}/stream`}
+                    alt={`Inside-coop live camera from ${coop.name}`}
+                    onError={(event) => {
+                      event.currentTarget.src = snapshot.image;
+                    }}
+                  />
+                ) : (
+                  <div className="fp-camera-error fp-camera-media" role="alert">
+                    <strong>The inside camera is unavailable.</strong>
+                    <span>The Tier 2 feeder camera is ready.</span>
+                    <button type="button" onClick={() => chooseCamera("feeder")}>Open feeder camera</button>
+                  </div>
+                )
+              ) : feederLoadFailed ? (
+                <div className="fp-camera-error fp-camera-media" role="alert">
+                  <strong>The feeder camera could not load.</strong>
+                  <span>The inside camera is still available.</span>
+                  <button type="button" onClick={retryFeederVideo}>Retry feeder video</button>
+                </div>
+              ) : (
+                <FeederOverlay
+                  key={feederRetryKey}
+                  src={FEEDER_VIDEO_URL}
+                  autoPlay={!reducedMotion}
+                  ariaLabel={`Tier 2 feeder close-up camera from ${coop.name}`}
+                  onError={() => setFeederLoadFailed(true)}
+                />
+              )}
+            </div>
+
+            <div className="fp-camera-pager" aria-label="Camera views">
+              <button
+                type="button"
+                className="fp-camera-arrow"
+                aria-label="Previous camera view"
+                disabled={cameraView === "inside"}
+                onClick={() => chooseCamera("inside")}
+              >
+                ‹
+              </button>
+              <div className="fp-camera-tabs" role="group" aria-label="Select a camera">
+                <button
+                  type="button"
+                  aria-pressed={cameraView === "inside"}
+                  className={cameraView === "inside" ? "is-active" : ""}
+                  onClick={() => chooseCamera("inside")}
+                >
+                  Inside
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={cameraView === "feeder"}
+                  className={cameraView === "feeder" ? "is-active" : ""}
+                  onClick={() => chooseCamera("feeder")}
+                >
+                  Feeder
+                </button>
+              </div>
+              <button
+                type="button"
+                className="fp-camera-arrow"
+                aria-label="Next camera view"
+                disabled={cameraView === "feeder"}
+                onClick={() => chooseCamera("feeder")}
+              >
+                ›
+              </button>
+            </div>
+
+            <p className="fp-camera-meta">
+              {cameraView === "feeder"
+                ? "Tier 2 · feeder close-up · swipe left for inside camera"
+                : snapshotLoading
+                  ? "Connecting to inside camera · feeder view remains available"
+                  : !snapshot
+                    ? "Inside camera offline · select Feeder to continue"
+                    : snapshot.detectorAvailable === false
+                  ? "Original camera frames · swipe right for feeder close-up"
+                  : `Live · ${snapshot.chickens} chickens · ${snapshot.counts.feeder ?? 0} feeders · ${snapshot.counts.drinker ?? 0} drinkers · swipe right for feeder`}
+            </p>
+          </>
+        )}
+      </section>
+
+      {showFeederStory && feederAssessment ? (
+        <section className="fp-finch-finding is-care">
+          <span className="fp-finch-avatar">F</span>
+          <div>
+            <span className="fp-eyebrow">Finch assessment</span>
+            <strong>{feederAssessment.headline}</strong>
+            <ul className="fp-flag-findings">
+              {feederAssessment.flagged.findings.map((finding) => (
+                <li key={finding}>{finding}</li>
+              ))}
+            </ul>
+            <p>{feederAssessment.normalText}</p>
+            <small><span className="fp-live-dot" /> Tier 2 camera · tracking the flagged bird (red box)</small>
           </div>
-        </div>
+        </section>
+      ) : (
+        <section className="fp-finch-finding">
+          <span className="fp-finch-avatar">F</span>
+          <div>
+            <span className="fp-eyebrow">Finch assessment</span>
+            <strong>Raised-edge behaviour needs a check</strong>
+            <p>
+              Chickens appeared on the raised concrete edge at several points from 06:53 to 07:50. This is a repeated detection, not proof that one bird stayed there continuously.
+            </p>
+            <small><span className="fp-live-dot" /> {weatherContext}</small>
+          </div>
+        </section>
+      )}
 
-        <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 10 }}>
-          <span style={{ fontSize: 14, fontWeight: 600, color: "var(--ink-soft)", flex: "none" }}>
-            Activity today
-          </span>
-          <span style={{ flex: 1, display: "flex", gap: 4 }}>
-            {[0, 1, 2, 3, 4].map((i) => (
-              <span
-                key={i}
-                style={{
-                  flex: 1,
-                  height: 10,
-                  borderRadius: 999,
-                  background: i < 2 ? "var(--red)" : "oklch(0.93 0 0)",
-                }}
-              />
-            ))}
-          </span>
-          <span style={{ fontSize: 14, fontWeight: 700, color: "var(--red-ink)", flex: "none" }}>
-            Low
-          </span>
-        </div>
-      </div>
-
-      {/* Ask Finch header */}
-      <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "18px 20px 4px" }}>
-        <FinchAvatar size={32} />
-        <div style={{ fontSize: 16, fontWeight: 700 }}>Ask Finch about this coop</div>
-      </div>
-
-      {/* Chat thread */}
-      <div style={{ display: "flex", flexDirection: "column", gap: 12, padding: "12px 20px 4px" }}>
-        <FinchMessage>
-          The camera sees 6 chickens sitting still near the corner with puffed feathers. This can mean
-          they feel cold or unwell.
-        </FinchMessage>
-        <UserMessage>Is it serious?</UserMessage>
-        <FinchMessage>
-          It may be. These 6 have also eaten less for two days. A vet visit is arranged for tomorrow —
-          reply on WhatsApp if it gets worse tonight.
-        </FinchMessage>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, paddingLeft: 38 }}>
-          <Suggestion>What are puffed feathers?</Suggestion>
-          <Suggestion>What can I do now?</Suggestion>
-        </div>
-      </div>
-
-      {/* Composer */}
-      <div style={{ padding: "12px 20px 8px" }}>
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 10,
-            background: "oklch(0.97 0 0)",
-            border: "1px solid var(--border)",
-            borderRadius: 999,
-            padding: "8px 8px 8px 18px",
-          }}
-        >
-          <span style={{ flex: 1, fontSize: 15, color: "var(--muted-2)" }}>Ask about this coop…</span>
-          <span
-            style={{
-              width: 40,
-              height: 40,
-              borderRadius: "50%",
-              background: "var(--ink)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              flex: "none",
-            }}
-          >
-            <ArrowUpIcon color="var(--card)" />
-          </span>
-        </div>
-        <div
-          style={{
-            fontSize: 12,
-            color: "var(--muted-2)",
-            textAlign: "center",
-            padding: "8px 12px 12px",
-          }}
-        >
-          Finch can make mistakes. For a sick chicken, call your vet.
-        </div>
-      </div>
+      <section className="fp-demo-notes">
+        <span className="fp-eyebrow">What to do next</span>
+        {showFeederStory ? (
+          <ol>
+            <li>Watch the flagged bird — separate it if it still has not eaten at the next check.</li>
+            <li>Check its eye for swelling, discharge, or staying half-closed.</li>
+            <li>Share the Tier 2 clip with Dr. Anita if the eye looks worse.</li>
+          </ol>
+        ) : (
+          <ol>
+            <li>Check the coop floor temperature and drafts.</li>
+            <li>Inspect the birds for puffed feathers, lethargy, or crowding.</li>
+            <li>Contact the vet if the behaviour continues or other symptoms appear.</li>
+          </ol>
+        )}
+      </section>
     </>
   );
 }
 
-function FinchAvatar({ size }: { size: number }) {
-  return (
-    <span
-      style={{
-        width: size,
-        height: size,
-        borderRadius: "50%",
-        background: "var(--ink)",
-        color: "oklch(0.985 0 0)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        fontSize: size < 30 ? 13 : 15,
-        fontWeight: 700,
-        flex: "none",
-      }}
-    >
-      F
-    </span>
-  );
-}
+function IncidentReel({ incident, onReturnLive }: { incident: Incident; onReturnLive: () => void }) {
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const [index, setIndex] = useState(0);
+  const [playing, setPlaying] = useState(!reducedMotion);
+  const frame = incident.frames[index]!;
 
-function FinchMessage({ children }: { children: React.ReactNode }) {
+  useEffect(() => {
+    if (!playing) return;
+    const timer = window.setInterval(() => {
+      setIndex((current) => {
+        if (current >= incident.frames.length - 1) {
+          setPlaying(false);
+          return current;
+        }
+        return current + 1;
+      });
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [incident.frames.length, playing]);
+
+  useEffect(() => {
+    const next = incident.frames[index + 1];
+    if (next) new Image().src = next.imageUrl;
+  }, [incident.frames, index]);
+
+  const togglePlayback = () => {
+    if (!playing && index === incident.frames.length - 1) setIndex(0);
+    setPlaying((current) => !current);
+  };
+
   return (
-    <div style={{ display: "flex", gap: 10, alignItems: "flex-end" }}>
-      <FinchAvatar size={28} />
-      <div
-        style={{
-          background: "oklch(0.97 0 0)",
-          borderRadius: "16px 16px 16px 4px",
-          padding: "12px 16px",
-          fontSize: 15,
-          lineHeight: 1.5,
-          color: "oklch(0.25 0 0)",
-          maxWidth: 280,
+    <div className="fp-reel">
+      <div className="fp-reel-image-wrap">
+        <img src={frame.imageUrl} alt={`Flagged annotated image, visible UI frame ${frame.uiFrame}`} />
+        <span className="fp-reel-badge">Flagged</span>
+        <span className="fp-reel-frame">UI frame {frame.uiFrame}</span>
+      </div>
+      <div className="fp-reel-summary">
+        <strong>{incident.title}</strong>
+        <p>{incident.summary}</p>
+        <small>{incident.firstSeen}–{incident.lastSeen} · {incident.frames.length} annotated images · {incident.sourceFormat}</small>
+      </div>
+      <label className="sr-only" htmlFor="incident-frame">Incident frame</label>
+      <input
+        id="incident-frame"
+        className="fp-reel-slider"
+        type="range"
+        min={0}
+        max={incident.frames.length - 1}
+        value={index}
+        onChange={(event) => {
+          setIndex(Number(event.target.value));
+          setPlaying(false);
         }}
-      >
-        {children}
+        aria-valuetext={`UI frame ${frame.uiFrame} of ${incident.uiFrameRange.end}`}
+      />
+      <div className="fp-reel-controls">
+        <button type="button" onClick={togglePlayback}>{playing ? "Pause" : index === incident.frames.length - 1 ? "Replay" : "Play"}</button>
+        <span>{index + 1}/{incident.frames.length} · 2 fps</span>
+        <button type="button" onClick={onReturnLive}>Return live</button>
       </div>
     </div>
-  );
-}
-
-function UserMessage({ children }: { children: React.ReactNode }) {
-  return (
-    <div style={{ display: "flex", justifyContent: "flex-end" }}>
-      <div
-        style={{
-          background: "var(--ink)",
-          borderRadius: "16px 16px 4px 16px",
-          padding: "12px 16px",
-          fontSize: 15,
-          lineHeight: 1.5,
-          color: "oklch(0.985 0 0)",
-          maxWidth: 260,
-        }}
-      >
-        {children}
-      </div>
-    </div>
-  );
-}
-
-function Suggestion({ children }: { children: React.ReactNode }) {
-  return (
-    <span
-      style={{
-        border: "1px solid oklch(0.87 0 0)",
-        color: "oklch(0.3 0 0)",
-        fontSize: 14,
-        fontWeight: 500,
-        padding: "9px 14px",
-        borderRadius: 999,
-      }}
-    >
-      {children}
-    </span>
   );
 }
