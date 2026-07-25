@@ -14,6 +14,7 @@ import {
   BirdIcon,
 } from "../components/icons";
 import { StatusPill } from "../components/StatusPill";
+import { useData } from "../DataContext";
 import { density, tempVerdict, ageLabel, type TempState } from "../lib/coopMetrics";
 
 const trendColor: Record<Trend, string> = {

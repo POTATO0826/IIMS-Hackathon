@@ -119,14 +119,7 @@ export function FarmScreen({ onOpenCoop, onAddCoop }: FarmScreenProps) {
               <ChevronRightIcon color="var(--muted-2)" style={{ flex: "none" }} />
             )}
           </div>
-        )}
-        {weatherState === "error" && (
-          <button type="button" className="fp-text-button" onClick={loadWeather}>Retry live reading</button>
-        )}
-      </section>
-
-      <div style={{ padding: "12px 20px 0" }}>
-        <FarmMap farm={activeFarm} coops={activeCoops} onSelect={onOpenCoop} />
+        ))}
       </div>
 
       {/* Coop cards */}

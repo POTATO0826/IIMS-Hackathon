@@ -26,7 +26,12 @@ if (!convexUrl) {
   root.render(
     <StrictMode>
       <ConvexProvider client={convex}>
-        <App />
+        {/* DataProvider serves the Farm/Insights/History tabs, which read the
+            mock state and upgrade to /api/state when it answers. The Messages
+            tab goes straight to Convex through ConvexProvider. */}
+        <DataProvider>
+          <App />
+        </DataProvider>
       </ConvexProvider>
     </StrictMode>,
   );

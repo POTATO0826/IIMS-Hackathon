@@ -30,20 +30,27 @@ function parseExport(source, name) {
   }
 }
 
+// Slug → the export holding that coop's frames, mirroring `framesByCoop` in the
+// generated file. Each coop has its own set, so two coops never show the same
+// picture.
+const EXPORT_FOR = {
+  new: "newCoopFrames",
+  riverside: "riversideCoopFrames",
+  home: "homeCoopFrames",
+};
+
 let sets = null;
 
 function load() {
   if (sets) return sets;
+  sets = {};
   const path = join(repoRoot, "src", "liveFrames.ts");
-  if (!existsSync(path)) {
-    sets = { new: [], rest: [] };
-    return sets;
-  }
+  if (!existsSync(path)) return sets;
+
   const source = readFileSync(path, "utf8");
-  sets = {
-    new: parseExport(source, "newCoopFrames"),
-    rest: parseExport(source, "restFrames"),
-  };
+  for (const [slug, name] of Object.entries(EXPORT_FOR)) {
+    sets[slug] = parseExport(source, name);
+  }
   return sets;
 }
 
@@ -52,13 +59,11 @@ function load() {
  *  `index` rotates through the set so a demo run on two different days does not
  *  post a byte-identical picture; omit it for the most recent frame. */
 export function frameForCoop(coopSlug, index) {
-  const { new: newFrames, rest } = load();
-  const all = coopSlug === "new" ? newFrames : rest;
+  const all = load()[coopSlug] ?? [];
   if (all.length === 0) return null;
 
-  // Some frames in the set annotate no birds — the camera caught an empty
-  // corner. Posting one of those reads as a broken detector, so prefer frames
-  // with something in them and only fall back if the whole set is empty.
+  // The builder already drops unannotated frames, but a set could still carry
+  // one — posting "0 birds detected" reads as a broken detector.
   const withBirds = all.filter((f) => f.boxes.length > 0);
   const frames = withBirds.length > 0 ? withBirds : all;
 

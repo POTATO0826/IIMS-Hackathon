@@ -3,8 +3,13 @@
 //   2) src/liveFrames.ts         — frame list + deduped chicken boxes per frame
 //
 // Coop mapping (per user request):
-//   New coop  -> annotation frames 198..212
-//   The rest  -> annotation frames 0..100
+//   New coop        -> annotation frames 192..212
+//   Riverside coop  -> annotation frames 0..190
+//   Home coop       -> everything else (191, and 213 onwards)
+//
+// One set per coop, rather than "New coop and the rest": two coops drawing from
+// a shared pool showed the same picture side by side, in the app and in the
+// Telegram photos the worker posts.
 //
 // Boxes are normalized to 0..1 against the 640x360 source so the UI can scale
 // them into any container. activity_state is "unknown" for every box in the
@@ -18,8 +23,9 @@ import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const xml = readFileSync(join(root, "Data2", "annotations.xml"), "utf8");
 
-const NEW_COOP = { lo: 198, hi: 212 };
-const REST = { lo: 0, hi: 100 };
+const NEW_COOP = { lo: 192, hi: 212 };
+const RIVERSIDE = { lo: 0, hi: 190 };
+// Home coop takes whatever the other two do not claim.
 
 const imageRe = /<image\s+id="(\d+)"\s+name="([^"]+)"\s+width="(\d+)"\s+height="(\d+)">([\s\S]*?)<\/image>/g;
 const boxRe = /<box\s+label="chicken"[^>]*\bxtl="([\d.]+)"[^>]*\bytl="([\d.]+)"[^>]*\bxbr="([\d.]+)"[^>]*\bybr="([\d.]+)"/g;
@@ -44,30 +50,36 @@ function boxesFor(body, w, h) {
 }
 
 const newCoop = [];
-const rest = [];
+const riverside = [];
+const home = [];
 const toCopy = new Set();
 
 let m;
 while ((m = imageRe.exec(xml))) {
   const id = +m[1];
-  const inNew = id >= NEW_COOP.lo && id <= NEW_COOP.hi;
-  const inRest = id >= REST.lo && id <= REST.hi;
-  if (!inNew && !inRest) continue;
-
   const name = m[2];
   const w = +m[3];
   const h = +m[4];
-  const file = basename(name);
   const boxes = boxesFor(m[5], w, h);
   boxRe.lastIndex = 0;
 
-  const frame = { id, src: `frames/${file}`, boxes };
-  (inNew ? newCoop : rest).push(frame);
+  // A frame with no annotated chicken is a shot of an empty corner. Keeping
+  // them would play as a live camera that periodically sees nothing and post a
+  // "0 birds detected" picture to the group chat.
+  if (boxes.length === 0) continue;
+
+  const bucket =
+    id >= NEW_COOP.lo && id <= NEW_COOP.hi
+      ? newCoop
+      : id >= RIVERSIDE.lo && id <= RIVERSIDE.hi
+        ? riverside
+        : home;
+
+  bucket.push({ id, src: `frames/${basename(name)}`, boxes });
   toCopy.add(name);
 }
 
-newCoop.sort((a, b) => a.id - b.id);
-rest.sort((a, b) => a.id - b.id);
+for (const set of [newCoop, riverside, home]) set.sort((a, b) => a.id - b.id);
 
 // Copy the referenced JPGs into public/frames so Vite serves them at /frames/*.
 const outDir = join(root, "public", "frames");
@@ -93,8 +105,20 @@ export interface LiveFrame { id: number; src: string; boxes: DetBox[] }
 const body =
   header +
   `\nexport const newCoopFrames: LiveFrame[] = ${JSON.stringify(newCoop)};\n` +
-  `\nexport const restFrames: LiveFrame[] = ${JSON.stringify(rest)};\n`;
+  `\nexport const riversideCoopFrames: LiveFrame[] = ${JSON.stringify(riverside)};\n` +
+  `\nexport const homeCoopFrames: LiveFrame[] = ${JSON.stringify(home)};\n` +
+  `\n/** Frames by coop slug — what the live camera and the chat photos both read. */\n` +
+  `export const framesByCoop: Record<string, LiveFrame[]> = {\n` +
+  `  new: newCoopFrames,\n` +
+  `  riverside: riversideCoopFrames,\n` +
+  `  home: homeCoopFrames,\n` +
+  `};\n` +
+  `\n/** Kept so older imports still resolve. */\n` +
+  `export const restFrames: LiveFrame[] = riversideCoopFrames;\n`;
 
 writeFileSync(join(root, "src", "liveFrames.ts"), body);
 
-console.log(`New coop frames: ${newCoop.length}, rest frames: ${rest.length}, images copied: ${copied}`);
+console.log(
+  `New coop: ${newCoop.length}, Riverside: ${riverside.length}, ` +
+    `Home: ${home.length}, images copied: ${copied}`,
+);
