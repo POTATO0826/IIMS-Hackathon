@@ -80,11 +80,11 @@ export async function annotateFrame(framePath, boxes, caption) {
     .toBuffer();
 }
 
-/** Counts for a caption: "12 birds · 3 need care · 2 to watch". */
+/** Counts for a caption: "12 chickens · 3 need care · 2 to watch". */
 export function describeFrame(boxes) {
   const care = boxes.filter((b) => b.s === "care").length;
   const watch = boxes.filter((b) => b.s === "watch").length;
-  const parts = [`${boxes.length} birds detected`];
+  const parts = [`${boxes.length} chickens detected`];
   if (care) parts.push(`${care} need care`);
   if (watch) parts.push(`${watch} to watch`);
   if (!care && !watch) parts.push("all healthy");

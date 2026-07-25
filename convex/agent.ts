@@ -15,7 +15,15 @@
 import { action, mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { api } from "./_generated/api";
-import { activityLevel, dateKey, summarise, timeLabel, worstStatus, type Health } from "./lib";
+import {
+  activityLevel,
+  dateKey,
+  summarise,
+  tempVerdict,
+  timeLabel,
+  worstStatus,
+  type Health,
+} from "./lib";
 import { resolveCoop } from "./coops";
 import type { QueryCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
@@ -43,7 +51,7 @@ export const TOOL_SPECS = [
       // data", when in fact it just had no way to learn the names.
       name: "farm_overview",
       description:
-        "Start here whenever you do not already know this chat's farm and coops. Takes no arguments. Returns the farm this chat belongs to and every coop it covers: the display name, the slug to pass to the other tools, breed, bird count, current status and today's one-line note. Never guess a coop or farm name — call this first.",
+        "Start here whenever you do not already know this chat's farm and coops. Takes no arguments. Returns the farm this chat belongs to and every coop it covers: the display name, the slug to pass to the other tools, breed, how many chickens, current status, today's one-line note, and the coop's room temperature and humidity against the comfortable band for that flock's age. Never guess a coop or farm name — call this first.",
       parameters: { type: "object", properties: {} },
     },
   },
@@ -52,7 +60,7 @@ export const TOOL_SPECS = [
     function: {
       name: "coop_status",
       description:
-        "The current camera read on one coop: how many birds are visible, how active they are, how many are at the feeders, and any clinical signs seen in the last few hours.",
+        "The current camera read on one coop: how many chickens are visible, how active they are, how many are at the feeders, and any clinical signs seen in the last few hours.",
       parameters: {
         type: "object",
         properties: {
@@ -304,7 +312,7 @@ export const brief = query({
       "- Only state what the data below supports. If it does not cover the question, say so and offer what you do know.",
       "- Describe symptoms, never diagnose and never name a disease. A vet does that.",
       "- Never suggest medication or dosage.",
-      "- Name the coop and the number of birds when you can — 'the 6 in New coop', not 'some chickens'.",
+      "- Name the coop and how many chickens when you can — 'the 6 in New coop', not 'some chickens'.",
       "- If the message is not for you, or adds nothing, reply with exactly SKIP.",
       "- If someone reports something the cameras cannot see, call raise_alert once.",
       "- If someone answers an open alert, call update_alert with their words.",
@@ -412,6 +420,9 @@ export const readTool = query({
           const coop = await ctx.db.get(coopId);
           if (!coop) continue;
           const carer = coop.caredForBy ? await ctx.db.get(coop.caredForBy) : null;
+          const temp = coop.climate
+            ? tempVerdict(coop.climate.tempC, coop.ageDays ?? 90)
+            : null;
           coops.push({
             name: coop.name,
             slug: coop.slug,
@@ -420,6 +431,15 @@ export const readTool = query({
             status: coop.status,
             note: coop.note,
             carer: carer && "name" in carer ? carer.name : null,
+            ...(coop.climate && temp
+              ? {
+                  roomTempC: coop.climate.tempC,
+                  humidityPct: coop.climate.humidityPct,
+                  tempVerdict: `${temp.state} — ${temp.note}`,
+                  idealTempC: `${temp.min}–${temp.max}`,
+                  flockAgeDays: coop.ageDays ?? null,
+                }
+              : {}),
           });
         }
 

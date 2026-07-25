@@ -165,3 +165,28 @@ export const update = mutation({
     await ctx.db.patch(coopId, clean);
   },
 });
+
+/** Record a coop's room reading. The sensor posts here; the morning check-up
+ *  compares it against the comfortable band for the flock's age, so `ageDays`
+ *  is worth setting once per flock even though it rarely changes. */
+export const setClimate = mutation({
+  args: {
+    slug: v.string(),
+    tempC: v.number(),
+    humidityPct: v.number(),
+    ageDays: v.optional(v.number()),
+  },
+  handler: async (ctx, { slug, tempC, humidityPct, ageDays }) => {
+    const coop = await ctx.db
+      .query("coops")
+      .withIndex("by_slug", (q) => q.eq("slug", slug))
+      .unique();
+    if (!coop) throw new Error(`No coop called "${slug}".`);
+
+    await ctx.db.patch(coop._id, {
+      climate: { tempC, humidityPct },
+      ...(ageDays === undefined ? {} : { ageDays }),
+    });
+    return { slug, tempC, humidityPct };
+  },
+});

@@ -41,6 +41,14 @@ export default defineSchema({
     note: v.string(), // one-line summary shown on the coop card
     cameraOn: v.boolean(),
     caredForBy: v.optional(v.id("people")),
+    /** How old the flock is, in days. Sets the comfortable temperature band —
+     *  chicks want it far warmer than grown birds. */
+    ageDays: v.optional(v.number()),
+    /** Latest reading from the coop sensor. Optional so a coop registered from
+     *  a chat message before anyone fits a sensor still saves. */
+    climate: v.optional(
+      v.object({ tempC: v.number(), humidityPct: v.number() }),
+    ),
     /** Position on the 2D farm map, as a percentage of the plot (0–100). */
     map: v.object({ x: v.number(), y: v.number() }),
   })

@@ -143,11 +143,11 @@ async function flush() {
       if (!chatId) continue;
 
       // Attach the camera frame for the coop the check-up is about — seeing the
-      // birds is the point of a camera, and it lands as one notification when
+      // chickens is the point of a camera, and it lands as one notification when
       // the text fits in a caption.
       const frame = digest.focusCoop ? frameOfTheDay(digest.focusCoop.slug) : null;
       // Boxes are drawn onto the frame, so the morning picture shows which
-      // birds the check-up is talking about rather than just some chickens.
+      // chickens the check-up is talking about, not just that there are some.
       const jpeg = frame
         ? await annotateFrame(frame.path, frame.boxes, describeFrame(frame.boxes))
         : null;
@@ -174,7 +174,7 @@ async function flush() {
       await record(chatId, digest.groupName, digest.text, "digest", sent?.message_id);
       console.log(
         `Sent daily check-up to ${digest.groupName}` +
-          (frame ? ` with ${digest.focusCoop.name} frame (${frame.birds} birds)` : ""),
+          (frame ? ` with ${digest.focusCoop.name} frame (${frame.birds} chickens)` : ""),
       );
     }
   } catch (e) {

@@ -164,3 +164,39 @@ export function activityLevel(activity: number): string {
   if (activity >= 0.45) return "Normal";
   return "Low";
 }
+
+// ---- Coop temperature -------------------------------------------------
+// Mirrors src/lib/coopMetrics.ts so the morning check-up and the app's
+// environment panel never disagree about whether a coop is too cold.
+
+export type TempState = "cold" | "ok" | "hot";
+
+/** The comfortable band (°C) for a flock of a given age. Brooding starts near
+ *  34 °C at hatch and steps down ~3 °C a week toward an ~18–24 °C ambient
+ *  comfort zone for grown chickens; chicks get a tighter band. */
+export function idealTempRange(ageDays: number): { min: number; max: number } {
+  const weeks = ageDays / 7;
+  const centre = Math.max(21, 34 - weeks * 3);
+  const half = weeks < 5 ? 1.5 : 3;
+  return { min: Math.round(centre - half), max: Math.round(centre + half) };
+}
+
+export function tempVerdict(
+  tempC: number,
+  ageDays: number,
+): { state: TempState; min: number; max: number; note: string } {
+  const { min, max } = idealTempRange(ageDays);
+  if (tempC < min) {
+    return { state: "cold", min, max, note: "below ideal — keep them warm tonight" };
+  }
+  if (tempC > max) {
+    return { state: "hot", min, max, note: "above ideal — add shade and airflow" };
+  }
+  return { state: "ok", min, max, note: "in the comfortable range" };
+}
+
+export const tempEmoji: Record<TempState, string> = {
+  cold: "🥶",
+  ok: "🌡️",
+  hot: "🥵",
+};

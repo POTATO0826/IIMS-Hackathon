@@ -84,6 +84,9 @@ export const run = mutation({
       chickens: number,
       caredForBy: Id<"people">,
       map: { x: number; y: number },
+      // Flock age sets the comfortable temperature band; the sensor reading is
+      // what the morning check-up compares against it.
+      climate?: { ageDays: number; tempC: number; humidityPct: number },
     ) =>
       await ctx.db.insert("coops", {
         slug,
@@ -96,13 +99,21 @@ export const run = mutation({
         status: "healthy",
         note: "No camera readings yet",
         cameraOn: true,
+        ...(climate
+          ? {
+              ageDays: climate.ageDays,
+              climate: { tempC: climate.tempC, humidityPct: climate.humidityPct },
+            }
+          : {}),
       });
 
-    const newCoop = await coop("new", chitwan, "New coop", "Kadaknath", 12, ramesh, { x: 26, y: 30 });
-    const riverside = await coop("riverside", chitwan, "Riverside coop", "Giriraja", 18, bikash, { x: 68, y: 48 });
-    const home = await coop("home", chitwan, "Home coop", "Sakini (local)", 24, sita, { x: 44, y: 74 });
-    const lakeside = await coop("lakeside", pokhara, "Lakeside coop", "Broiler", 16, hari, { x: 35, y: 40 });
-    const hillside = await coop("hillside", pokhara, "Hillside coop", "Aseel", 14, gita, { x: 62, y: 62 });
+    // Climate matches src/data.ts, so the app's environment panel and the
+    // morning check-up quote the same reading.
+    const newCoop = await coop("new", chitwan, "New coop", "Kadaknath", 12, ramesh, { x: 26, y: 30 }, { ageDays: 45, tempC: 14, humidityPct: 72 });
+    const riverside = await coop("riverside", chitwan, "Riverside coop", "Giriraja", 18, bikash, { x: 68, y: 48 }, { ageDays: 60, tempC: 22, humidityPct: 60 });
+    const home = await coop("home", chitwan, "Home coop", "Sakini (local)", 24, sita, { x: 44, y: 74 }, { ageDays: 90, tempC: 23, humidityPct: 55 });
+    const lakeside = await coop("lakeside", pokhara, "Lakeside coop", "Broiler", 16, hari, { x: 35, y: 40 }, { ageDays: 35, tempC: 26, humidityPct: 58 });
+    const hillside = await coop("hillside", pokhara, "Hillside coop", "Aseel", 14, gita, { x: 62, y: 62 }, { ageDays: 120, tempC: 21, humidityPct: 63 });
 
     // ---- WhatsApp groups ----
     // Placeholder JIDs. Replace with the real ones (groups:upsert, or just let

@@ -1,7 +1,15 @@
 import { internalMutation, mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
-import { dateKey, statusEmoji, timeLabel, worstStatus, type Health } from "./lib";
+import {
+  dateKey,
+  statusEmoji,
+  tempEmoji,
+  tempVerdict,
+  timeLabel,
+  worstStatus,
+  type Health,
+} from "./lib";
 
 /** Same arrows the Insights card uses, so the chat and the app read alike. */
 const trendGlyph: Record<string, string> = { good: "↑", watch: "→", bad: "↓" };
@@ -65,9 +73,21 @@ export const build = internalMutation({
     // card shows, with the same trend arrows. Someone reading this on their
     // phone should not have to open the app to know what to do — but if they
     // do open it, it should say exactly the same thing.
+    // Coops whose sensor reads outside the comfortable band for their flock
+    // age — worth saying up front, because it is the one thing on this list a
+    // carer can fix before breakfast.
+    const offBand: string[] = [];
+
+    // A per-coop group reads "1 coop", not "1 coops" — and since it only ever
+    // covers one, the count adds nothing there.
+    const scope =
+      rows.length === 1
+        ? `${birds} chickens`
+        : `${rows.length} coops · ${birds} chickens`;
+
     const lines = [
       `☀️ ${group.name} morning check-up`,
-      `${pretty} · ${rows.length} coops · ${birds} birds · ${
+      `${pretty} · ${scope} · ${
         needsCare.length === 0 ? "all steady" : `${needsCare.length} needing a look`
       }`,
     ];
@@ -85,16 +105,31 @@ export const build = internalMutation({
         "",
         `${statusEmoji[health]} ${coop.name} — ${insight.headline}`,
         `${insight.chickens} ${coop.breed} · ${insight.care.text}`,
-        `Flock: ${flock.length ? flock.join(" · ") : "no birds counted yet"}`,
+        `Flock: ${flock.length ? flock.join(" · ") : "no chickens counted yet"}`,
         `Activity: ${insight.activity.level} ${sparkline(insight.activity.bars)}`,
+      );
+
+      if (coop.climate) {
+        const t = tempVerdict(coop.climate.tempC, coop.ageDays ?? 90);
+        lines.push(
+          `${tempEmoji[t.state]} Room: ${coop.climate.tempC}°C, ` +
+            `${coop.climate.humidityPct}% humidity — ${t.note} (${t.min}–${t.max}°C)`,
+        );
+        if (t.state !== "ok") offBand.push(`${coop.name} is ${t.state}`);
+      }
+
+      lines.push(
         `${trendGlyph[insight.behaviour.trend]} Behaviour: ${insight.behaviour.text}`,
         `${trendGlyph[insight.feeding.trend]} Feeding: ${insight.feeding.text}`,
         `${trendGlyph[insight.environment.trend]} Environment: ${insight.environment.text}`,
       );
     }
 
+    lines.push("");
+    if (offBand.length > 0) {
+      lines.push(`🌡️ Temperature: ${listOf(offBand)} — sort that first.`);
+    }
     lines.push(
-      "",
       needsCare.length === 0
         ? "👉 Everything looks steady. Anything different this morning? Reply here 🐔"
         : `👉 Check ${listOf(needsCare.map((r) => r.coop.name))} first, then reply here with what you find 🐔`,

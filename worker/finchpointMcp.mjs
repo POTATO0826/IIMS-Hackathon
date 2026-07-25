@@ -228,7 +228,7 @@ if (TELEGRAM_BOT_TOKEN) {
               type: "text",
               text:
                 `Posted an annotated ${slug} camera frame to the group — ${summary}. ` +
-                `Green boxes are healthy birds, amber worth watching, red needs care. ` +
+                `Green boxes are healthy chickens, amber worth watching, red needs care. ` +
                 `Now tell the group what it shows, using coop_status for the detail.`,
             },
           ],
@@ -246,7 +246,7 @@ if (TELEGRAM_BOT_TOKEN) {
     "show_coop_clip",
     {
       description:
-        "Post a few seconds of camera footage from one coop into the group chat, with the detection boxes drawn on every bird. Use it when someone asks for a clip, a video, footage, or to watch a coop rather than see one picture. Takes the coop slug from farm_overview. The clip is sent for you.",
+        "Post a few seconds of camera footage from one coop into the group chat, with the detection boxes drawn on every chicken. Use it when someone asks for a clip, a video, footage, or to watch a coop rather than see one picture. Takes the coop slug from farm_overview. The clip is sent for you.",
       inputSchema: {
         coop: z
           .string()
