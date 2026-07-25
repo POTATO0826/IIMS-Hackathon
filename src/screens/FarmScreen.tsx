@@ -1,13 +1,20 @@
-import { farms, coops, statusColor, type Coop } from "../data";
+import { farms, coops, statusColor } from "../data";
 import { CoverflowGallery } from "../components/CoverflowGallery";
 import { Logo } from "../components/Logo";
-import { CheckIcon, ChevronRightIcon, PlusIcon } from "../components/icons";
+import { CheckIcon, ChevronRightIcon, PlusIcon, BirdIcon } from "../components/icons";
+import { StatusPill, statusTone } from "../components/StatusPill";
 
-const noteColor: Record<Coop["status"], string> = {
-  care: "var(--red-ink)",
-  watch: "var(--amber-ink)",
-  healthy: "var(--green-ink)",
-};
+/** A stable colored initials avatar for a carer's name — same idea as the
+ *  WhatsApp group avatars, computed on the fly so data.ts stays plain strings. */
+const AVATAR_HUES = [30, 160, 250, 300, 85];
+function carerAvatar(name: string): { initials: string; color: string } {
+  const words = name.split(" ").filter(Boolean);
+  const initials = (words[0]?.[0] ?? "") + (words[1]?.[0] ?? words[0]?.[1] ?? "");
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
+  const hue = AVATAR_HUES[hash % AVATAR_HUES.length];
+  return { initials: initials.toUpperCase(), color: `oklch(0.55 0.1 ${hue})` };
+}
 
 /** Photo for each coop, used by the slideshow at the top of the screen.
  *  Files live in /public. Real farm photos chosen for the demo. */
@@ -118,55 +125,114 @@ export function FarmScreen({ onOpenCoop, onAddCoop }: FarmScreenProps) {
 
       {/* Coop cards */}
       <div style={{ display: "flex", flexDirection: "column", gap: 12, padding: "16px 20px 20px" }}>
-        {coops.map((coop) => (
-          <button
-            key={coop.id}
-            onClick={() => onOpenCoop(coop.id)}
-            style={{
-              background: "var(--card-soft)",
-              border: "1px solid var(--border)",
-              borderRadius: 16,
-              padding: "16px 18px",
-              display: "flex",
-              flexDirection: "column",
-              gap: 10,
-              textAlign: "left",
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <span
-                style={{
-                  width: 13,
-                  height: 13,
-                  borderRadius: "50%",
-                  background: statusColor[coop.status],
-                  flex: "none",
-                }}
-              />
-              <span style={{ fontSize: 18, fontWeight: 700, flex: 1 }}>{coop.name}</span>
-              <ChevronRightIcon color="var(--muted-2)" />
-            </div>
-            <div
+        {coops.map((coop) => {
+          const carer = carerAvatar(coop.caredForBy);
+          const tone = statusTone(coop.status);
+          return (
+            <button
+              key={coop.id}
+              onClick={() => onOpenCoop(coop.id)}
               style={{
+                background: "var(--warm-1)",
+                border: "1px solid var(--warm-border)",
+                borderRadius: 16,
+                padding: "14px 16px",
                 display: "flex",
                 flexDirection: "column",
-                gap: 4,
-                fontSize: 14,
-                color: "oklch(0.45 0 0)",
+                gap: 10,
+                textAlign: "left",
+                boxShadow: "var(--shadow-card)",
               }}
             >
-              <span>
-                {coop.chickens} chickens · {coop.breed}
-              </span>
-              <span>
-                Cared for by {coop.caredForBy} · Camera {coop.cameraOn ? "on" : "off"}
-              </span>
-            </div>
-            <div style={{ fontSize: 14, fontWeight: 600, color: noteColor[coop.status] }}>
-              {coop.note}
-            </div>
-          </button>
-        ))}
+              {/* Row 1: name + status + chevron */}
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <span style={{ fontSize: 18, fontWeight: 700, flex: 1 }}>{coop.name}</span>
+                <StatusPill status={coop.status} size="sm" />
+                <ChevronRightIcon color="var(--muted-2)" style={{ flex: "none" }} />
+              </div>
+
+              {/* Row 2: flock + carer + camera, icon-led */}
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: 12,
+                  rowGap: 6,
+                }}
+              >
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                  <BirdIcon size={14} color="var(--muted-2)" />
+                  <span style={{ fontSize: 13.5, color: "var(--ink-soft)" }}>
+                    {coop.chickens} · {coop.breed}
+                  </span>
+                </span>
+
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                  <span
+                    style={{
+                      width: 18,
+                      height: 18,
+                      borderRadius: "50%",
+                      background: carer.color,
+                      color: "oklch(0.99 0 0)",
+                      fontSize: 8.5,
+                      fontWeight: 700,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      flex: "none",
+                    }}
+                  >
+                    {carer.initials}
+                  </span>
+                  <span style={{ fontSize: 13.5, color: "var(--ink-soft)" }}>{coop.caredForBy}</span>
+                </span>
+
+                <span
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 5,
+                    fontSize: 11.5,
+                    fontWeight: 600,
+                    padding: "3px 8px",
+                    borderRadius: 999,
+                    background: coop.cameraOn ? "var(--green-soft)" : "oklch(0.93 0 0)",
+                    color: coop.cameraOn ? "var(--green-ink)" : "var(--muted)",
+                  }}
+                >
+                  <span
+                    style={{
+                      width: 6,
+                      height: 6,
+                      borderRadius: "50%",
+                      background: coop.cameraOn ? "var(--green)" : "var(--muted-2)",
+                    }}
+                  />
+                  {coop.cameraOn ? "Live" : "Camera off"}
+                </span>
+              </div>
+
+              {/* Row 3: note, as a tinted status callout */}
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  background: tone.bg,
+                  borderRadius: 10,
+                  padding: "8px 10px",
+                }}
+              >
+                <span
+                  style={{ width: 7, height: 7, borderRadius: "50%", background: tone.dot, flex: "none" }}
+                />
+                <span style={{ fontSize: 13.5, fontWeight: 600, color: tone.ink }}>{coop.note}</span>
+              </div>
+            </button>
+          );
+        })}
 
         {/* Add a coop → registration subpage */}
         <button
