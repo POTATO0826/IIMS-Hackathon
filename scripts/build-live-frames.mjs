@@ -123,7 +123,43 @@ while ((m = imageRe.exec(xml))) {
   toCopy.add(name);
 }
 
-for (const set of [newCoop, riverside, home]) set.sort((a, b) => a.id - b.id);
+/**
+ * Keep only the frames from a coop's busiest capture.
+ *
+ * Each annotation range spans several captures — different cameras, angles and
+ * times of day. Mixing them made the morning still and the clip look like two
+ * different places, and let one clip cut between cameras mid-playback. A coop
+ * has one fixed camera, so each coop keeps its longest capture and everything
+ * downstream — the app's live playback, the chat stills, the clips — reads the
+ * same footage. The name breaks ties so rebuilds are stable.
+ */
+function pinToOneCamera(frames) {
+  const byCapture = new Map();
+  for (const frame of frames) {
+    const key = (frame.src.split("/").pop() ?? "").replace(/_f\d+\.jpg$/i, "");
+    if (!byCapture.has(key)) byCapture.set(key, []);
+    byCapture.get(key).push(frame);
+  }
+  const best = [...byCapture.entries()].sort(
+    (a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]),
+  )[0];
+  return { capture: best?.[0] ?? null, frames: (best?.[1] ?? []).sort((a, b) => a.id - b.id) };
+}
+
+const picked = {
+  new: pinToOneCamera(newCoop),
+  riverside: pinToOneCamera(riverside),
+  home: pinToOneCamera(home),
+};
+
+// Only the kept frames' JPGs are worth copying — the discarded captures would
+// be dead weight in public/.
+const keptFiles = new Set(
+  Object.values(picked).flatMap((p) => p.frames.map((f) => basename(f.src))),
+);
+for (const name of [...toCopy]) {
+  if (!keptFiles.has(basename(name))) toCopy.delete(name);
+}
 
 // Copy the referenced JPGs into public/frames so Vite serves them at /frames/*.
 const outDir = join(root, "public", "frames");
@@ -160,9 +196,12 @@ export interface LiveFrame {
 
 const body =
   header +
-  `\nexport const newCoopFrames: LiveFrame[] = ${JSON.stringify(newCoop)};\n` +
-  `\nexport const riversideCoopFrames: LiveFrame[] = ${JSON.stringify(riverside)};\n` +
-  `\nexport const homeCoopFrames: LiveFrame[] = ${JSON.stringify(home)};\n` +
+  `\n/** Camera: ${picked.new.capture} */\n` +
+  `export const newCoopFrames: LiveFrame[] = ${JSON.stringify(picked.new.frames)};\n` +
+  `\n/** Camera: ${picked.riverside.capture} */\n` +
+  `export const riversideCoopFrames: LiveFrame[] = ${JSON.stringify(picked.riverside.frames)};\n` +
+  `\n/** Camera: ${picked.home.capture} */\n` +
+  `export const homeCoopFrames: LiveFrame[] = ${JSON.stringify(picked.home.frames)};\n` +
   `\n/** Frames by coop slug — what the live camera and the chat photos both read. */\n` +
   `export const framesByCoop: Record<string, LiveFrame[]> = {\n` +
   `  new: newCoopFrames,\n` +
@@ -174,7 +213,7 @@ const body =
 
 writeFileSync(join(root, "src", "liveFrames.ts"), body);
 
-console.log(
-  `New coop: ${newCoop.length}, Riverside: ${riverside.length}, ` +
-    `Home: ${home.length}, images copied: ${copied}`,
-);
+for (const [slug, p] of Object.entries(picked)) {
+  console.log(`${slug.padEnd(10)} ${String(p.frames.length).padStart(3)} frames  ${p.capture}`);
+}
+console.log(`images copied: ${copied}`);

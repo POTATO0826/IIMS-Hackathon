@@ -54,18 +54,64 @@ function load() {
   return sets;
 }
 
+/** The capture a frame came from: "v10_10_2_39_193_01_2025031406531250" out of
+ *  "frames/v10_..._f000300.jpg". Each capture is one camera at one sitting. */
+const captureOf = (src) =>
+  (src.split("/").pop() ?? "").replace(/_f\d+\.jpg$/i, "");
+
+const cameras = new Map();
+
+/**
+ * The one capture a coop's camera shows.
+ *
+ * A coop's annotation range spans several captures — different cameras, angles
+ * and times of day — so picking frames from the whole range made the morning
+ * still and the clip look like two different places, and let a single clip cut
+ * between cameras mid-playback. A real coop has one fixed camera, so each coop
+ * is pinned to its longest capture and everything (still, clip, app playback)
+ * draws from that. Longest wins because it gives the most footage; the name
+ * breaks ties so the choice is stable across rebuilds.
+ */
+function cameraFor(coopSlug) {
+  if (cameras.has(coopSlug)) return cameras.get(coopSlug);
+
+  const all = (load()[coopSlug] ?? []).filter((f) => f.boxes.length > 0);
+  const byCapture = new Map();
+  for (const frame of all) {
+    const key = captureOf(frame.src);
+    if (!byCapture.has(key)) byCapture.set(key, []);
+    byCapture.get(key).push(frame);
+  }
+
+  const best =
+    [...byCapture.entries()].sort(
+      (a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]),
+    )[0]?.[1] ?? [];
+
+  const frames = [...best].sort((a, b) => a.id - b.id);
+  cameras.set(coopSlug, frames);
+  return frames;
+}
+
+/** Which capture each coop is pinned to — used by the startup log. */
+export function cameraSummary() {
+  return Object.keys(EXPORT_FOR).map((slug) => {
+    const frames = cameraFor(slug);
+    return {
+      slug,
+      capture: frames[0] ? captureOf(frames[0].src) : null,
+      frames: frames.length,
+    };
+  });
+}
+
 /** A frame for one coop, or null when the dataset has not been built.
  *
  *  `index` rotates through the set so a demo run on two different days does not
  *  post a byte-identical picture; omit it for the most recent frame. */
 export function frameForCoop(coopSlug, index) {
-  const all = load()[coopSlug] ?? [];
-  if (all.length === 0) return null;
-
-  // The builder already drops unannotated frames, but a set could still carry
-  // one — posting "0 birds detected" reads as a broken detector.
-  const withBirds = all.filter((f) => f.boxes.length > 0);
-  const frames = withBirds.length > 0 ? withBirds : all;
+  const frames = cameraFor(coopSlug);
+  if (frames.length === 0) return null;
 
   const frame =
     index === undefined
@@ -85,10 +131,11 @@ export function frameForCoop(coopSlug, index) {
   };
 }
 
-/** A run of consecutive frames for a clip. Consecutive rather than random so
- *  the birds move naturally between frames instead of teleporting. */
+/** A run of consecutive frames from the coop's camera. Consecutive so the birds
+ *  move naturally between frames, and all from one capture so the clip never
+ *  cuts to a different camera halfway through. */
 export function clipFrames(coopSlug, count = 8) {
-  const all = (load()[coopSlug] ?? []).filter((f) => f.boxes.length > 0);
+  const all = cameraFor(coopSlug);
   if (all.length === 0) return [];
 
   const span = Math.min(count, all.length);
