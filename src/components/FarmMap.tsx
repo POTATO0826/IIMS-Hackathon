@@ -1,166 +1,99 @@
-import { statusColor, type Coop } from "../data";
+import { useEffect, useRef, useState } from "react";
+import * as maplibregl from "maplibre-gl";
+import type { StyleSpecification } from "maplibre-gl";
+import "maplibre-gl/dist/maplibre-gl.css";
+import { statusColor, type Coop, type Farm } from "../data";
 
 interface FarmMapProps {
+  farm: Farm;
   coops: Coop[];
   onSelect: (coopId: string) => void;
 }
 
-/**
- * A simple 2D top-down map of the farm. Coops are placed by their `map` x/y
- * percentage and coloured by health status. Mock data for now.
- */
-export function FarmMap({ coops, onSelect }: FarmMapProps) {
+const PRIVATE_MAP_STYLE: StyleSpecification = {
+  version: 8,
+  sources: {},
+  layers: [
+    { id: "background", type: "background", paint: { "background-color": "#eef4e9" } },
+  ],
+};
+
+export function FarmMap({ farm, coops, onSelect }: FarmMapProps) {
+  const mapNode = useRef<HTMLDivElement | null>(null);
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    if (!mapNode.current) return;
+    setReady(false);
+
+    const map = new maplibregl.Map({
+      container: mapNode.current,
+      style: PRIVATE_MAP_STYLE,
+      center: [farm.location.longitude, farm.location.latitude],
+      zoom: farm.zoom,
+      attributionControl: false,
+    });
+    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+
+    const bounds = new maplibregl.LngLatBounds();
+    const markers = coops.map((coop) => {
+      bounds.extend([coop.location.longitude, coop.location.latitude]);
+      const element = document.createElement("button");
+      element.type = "button";
+      element.className = "fp-map-marker";
+      element.setAttribute("aria-label", `Open ${coop.name}`);
+      element.title = coop.name;
+      element.style.setProperty("--marker-color", statusColor[coop.status]);
+      const dot = document.createElement("span");
+      dot.setAttribute("aria-hidden", "true");
+      const label = document.createElement("strong");
+      label.textContent = coop.name.replace(" coop", "");
+      element.append(dot, label);
+      element.addEventListener("click", () => onSelect(coop.id));
+      return new maplibregl.Marker({ element, anchor: "bottom" })
+        .setLngLat([coop.location.longitude, coop.location.latitude])
+        .addTo(map);
+    });
+
+    map.once("load", () => {
+      if (!bounds.isEmpty()) map.fitBounds(bounds, { padding: 64, maxZoom: 16, duration: 0 });
+      setReady(true);
+    });
+
+    return () => {
+      markers.forEach((marker) => marker.remove());
+      map.remove();
+    };
+  }, [coops, farm, onSelect]);
+
   return (
-    <div
-      style={{
-        background: "var(--card-soft)",
-        border: "1px solid var(--border)",
-        borderRadius: 20,
-        padding: 14,
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          marginBottom: 12,
-        }}
-      >
-        <span
-          style={{
-            fontSize: 12,
-            fontWeight: 700,
-            letterSpacing: "0.08em",
-            textTransform: "uppercase",
-            color: "oklch(0.5 0 0)",
-          }}
-        >
-          Chitwan farm · map
-        </span>
-        <span style={{ fontSize: 12, fontWeight: 600, color: "var(--muted-2)" }}>
-          {coops.length} coops
-        </span>
+    <section className="fp-map-card" aria-label={`${farm.name} coordinate map`}>
+      <div className="fp-map-heading">
+        <div>
+          <span className="fp-eyebrow">{farm.name} · live locations</span>
+          <div className="fp-map-subtitle">Interactive markers from the farm API</div>
+        </div>
+        <span className="fp-map-count">{coops.length} coops</span>
       </div>
 
-      {/* Plot */}
-      <div
-        style={{
-          position: "relative",
-          height: 200,
-          borderRadius: 16,
-          overflow: "hidden",
-          background:
-            "linear-gradient(160deg, oklch(0.96 0.03 140) 0%, oklch(0.95 0.02 120) 100%)",
-          border: "1px solid oklch(0.9 0.02 140)",
-        }}
-      >
-        {/* Field grid lines */}
-        <svg
-          width="100%"
-          height="100%"
-          style={{ position: "absolute", inset: 0 }}
-          aria-hidden="true"
-        >
-          {[20, 40, 60, 80].map((p) => (
-            <line
-              key={`h${p}`}
-              x1="0"
-              y1={`${p}%`}
-              x2="100%"
-              y2={`${p}%`}
-              stroke="oklch(0.88 0.02 140)"
-              strokeWidth="1"
-            />
-          ))}
-          {[20, 40, 60, 80].map((p) => (
-            <line
-              key={`v${p}`}
-              x1={`${p}%`}
-              y1="0"
-              x2={`${p}%`}
-              y2="100%"
-              stroke="oklch(0.88 0.02 140)"
-              strokeWidth="1"
-            />
-          ))}
-          {/* A little "pond" */}
-          <ellipse cx="82%" cy="82%" rx="26" ry="16" fill="oklch(0.86 0.05 220)" />
-        </svg>
-
-        {/* Coop markers */}
-        {coops.map((coop) => (
-          <button
-            key={coop.id}
-            onClick={() => onSelect(coop.id)}
-            title={coop.name}
-            style={{
-              position: "absolute",
-              left: `${coop.map.x}%`,
-              top: `${coop.map.y}%`,
-              transform: "translate(-50%, -50%)",
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-              gap: 4,
-              background: "none",
-              border: "none",
-              padding: 0,
-            }}
-          >
-            <span
-              style={{
-                width: 22,
-                height: 22,
-                borderRadius: "50%",
-                background: statusColor[coop.status],
-                border: "3px solid var(--card)",
-                boxShadow: "0 2px 6px oklch(0.2 0 0 / 0.2)",
-              }}
-            />
-            <span
-              style={{
-                fontSize: 11,
-                fontWeight: 700,
-                color: "var(--ink)",
-                background: "var(--card)",
-                borderRadius: 999,
-                padding: "2px 7px",
-                whiteSpace: "nowrap",
-                boxShadow: "0 1px 3px oklch(0.2 0 0 / 0.12)",
-              }}
-            >
-              {coop.name.replace(" coop", "")}
-            </span>
-          </button>
-        ))}
+      <div className="fp-map-wrap fp-private-map">
+        <div ref={mapNode} className="fp-map" aria-label={`Interactive coordinate map for ${farm.name}`} />
+        <span className="fp-map-north" aria-hidden="true">N ↑</span>
+        {!ready && (
+          <div className="fp-map-state" role="status">
+            <span className="fp-spinner" aria-hidden="true" /> Loading locations…
+          </div>
+        )}
       </div>
 
-      {/* Legend */}
-      <div style={{ display: "flex", gap: 14, marginTop: 12, flexWrap: "wrap" }}>
-        {(
-          [
-            ["healthy", "Healthy"],
-            ["watch", "Eating less"],
-            ["care", "Needs care"],
-          ] as const
-        ).map(([status, label]) => (
-          <span
-            key={status}
-            style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--muted)" }}
-          >
-            <span
-              style={{
-                width: 10,
-                height: 10,
-                borderRadius: "50%",
-                background: statusColor[status],
-              }}
-            />
-            {label}
+      <div className="fp-map-legend" aria-label="Coop status legend">
+        {(["healthy", "watch", "care"] as const).map((status) => (
+          <span key={status}>
+            <i style={{ background: statusColor[status] }} />
+            {status === "healthy" ? "Healthy" : status === "watch" ? "Watch" : "Needs care"}
           </span>
         ))}
       </div>
-    </div>
+    </section>
   );
 }

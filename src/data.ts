@@ -11,6 +11,10 @@ export interface Farm {
   chickens: number;
   status: HealthStatus;
   active: boolean;
+  location: { latitude: number; longitude: number };
+  zoom: number;
+  timezone: string;
+  coldThresholdC: number;
 }
 
 export interface Coop {
@@ -22,8 +26,8 @@ export interface Coop {
   caredForBy: string;
   cameraOn: boolean;
   note: string;
-  /** Position on the 2D farm map, as a percentage of the plot (0–100). */
-  map: { x: number; y: number };
+  farmId: string;
+  location: { latitude: number; longitude: number };
 }
 
 export type AlertState = "watching" | "escalated" | "resolved" | "dismissed";
@@ -50,8 +54,8 @@ export const statusColor: Record<HealthStatus, string> = {
 // ---- Mock data ----
 
 export const farms: Farm[] = [
-  { id: "chitwan", name: "Chitwan farm", coops: 3, chickens: 54, status: "care", active: true },
-  { id: "pokhara", name: "Pokhara farm", coops: 2, chickens: 30, status: "healthy", active: false },
+  { id: "chitwan", name: "Chitwan farm", coops: 3, chickens: 54, status: "care", active: true, location: { latitude: 27.6769, longitude: 84.4327 }, zoom: 15.5, timezone: "Asia/Kathmandu", coldThresholdC: 18 },
+  { id: "pokhara", name: "Pokhara farm", coops: 2, chickens: 30, status: "healthy", active: false, location: { latitude: 28.2096, longitude: 83.9856 }, zoom: 14.5, timezone: "Asia/Kathmandu", coldThresholdC: 18 },
 ];
 
 export const coops: Coop[] = [
@@ -64,7 +68,8 @@ export const coops: Coop[] = [
     caredForBy: "Ramesh",
     cameraOn: true,
     note: "6 unwell · vet visit tomorrow",
-    map: { x: 26, y: 30 },
+    farmId: "chitwan",
+    location: { latitude: 27.67745, longitude: 84.43195 },
   },
   {
     id: "riverside",
@@ -75,7 +80,8 @@ export const coops: Coop[] = [
     caredForBy: "Bikash",
     cameraOn: true,
     note: "4 eating less since Tuesday",
-    map: { x: 68, y: 48 },
+    farmId: "chitwan",
+    location: { latitude: 27.67675, longitude: 84.43325 },
   },
   {
     id: "home",
@@ -86,7 +92,8 @@ export const coops: Coop[] = [
     caredForBy: "Sita",
     cameraOn: true,
     note: "All healthy this week",
-    map: { x: 44, y: 74 },
+    farmId: "chitwan",
+    location: { latitude: 27.67610, longitude: 84.43235 },
   },
 ];
 
@@ -388,6 +395,32 @@ export const coopInsights: CoopInsight[] = [
     summary: "All 24 chickens taken care of and healthy this week.",
     group: "Chitwan farm group",
     sentAt: "7:12 am",
+  },
+];
+
+// ---- Tier 2 feeder camera: per-bird Finch assessment ----
+// Pairs with the pre-computed detection overlay on the feeder close-up
+// (public/media/feeder-pov-boxes.json): the flagged bird carries the red box.
+
+export interface FeederAssessment {
+  id: string; // coop id
+  headline: string;
+  flagged: { label: string; findings: string[] };
+  normalText: string;
+}
+
+export const feederAssessments: FeederAssessment[] = [
+  {
+    id: "new",
+    headline: "1 bird flagged at the feeder",
+    flagged: {
+      label: "Dark hen (red box)",
+      findings: [
+        "Abnormal behaviour — hasn't eaten for the past 30 minutes, stays at the back while the others feed",
+        "Possible eye infection — the eye stays half-closed in the close-up",
+      ],
+    },
+    normalText: "The other birds at the feeder are eating normally.",
   },
 ];
 

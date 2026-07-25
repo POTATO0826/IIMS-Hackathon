@@ -36,3 +36,7 @@ Finchpoint mobile app screens.zip
 
 # Finder (MacOS) folder config
 .DS_Store
+
+# Python
+__pycache__/
+*.pyc

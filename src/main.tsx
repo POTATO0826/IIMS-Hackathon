@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { ConvexProvider, ConvexReactClient } from "convex/react";
 import App from "./App.tsx";
+import { DataProvider } from "./DataContext.tsx";
 import "./index.css";
 
 // Written into .env.local by `npx convex dev`. The Messages tab reads live

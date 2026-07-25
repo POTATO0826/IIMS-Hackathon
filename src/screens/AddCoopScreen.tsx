@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { breeds } from "../data";
+import { useData } from "../DataContext";
 import { ChevronLeftIcon, CheckSmallIcon } from "../components/icons";
 
 interface AddCoopScreenProps {
@@ -26,6 +26,7 @@ const fieldStyle = {
 } as const;
 
 export function AddCoopScreen({ onBack }: AddCoopScreenProps) {
+  const { breeds } = useData().state;
   const [name, setName] = useState("");
   const [breed, setBreed] = useState(breeds[0]!);
   const [chickens, setChickens] = useState("");

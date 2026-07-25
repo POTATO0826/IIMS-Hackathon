@@ -46,8 +46,7 @@ export function FarmScreen({ onOpenCoop, onAddCoop }: FarmScreenProps) {
 
   return (
     <>
-      {/* Header */}
-      <div style={{ padding: "16px 24px 8px" }}>
+      <header style={{ padding: "16px 24px 8px" }}>
         <Logo size={17} />
         <div style={{ fontSize: 28, fontWeight: 700, letterSpacing: "-0.03em", marginTop: 8 }}>
           Sita's farms
@@ -55,7 +54,7 @@ export function FarmScreen({ onOpenCoop, onAddCoop }: FarmScreenProps) {
         <div style={{ fontSize: 14, color: "var(--muted)", marginTop: 2 }}>
           {farms.length} farms · {totalCoops} coops · {totalChickens} chickens · Saturday 25 July
         </div>
-      </div>
+      </header>
 
       {/* Coop photo slideshow — runs edge to edge so the side cards can drift
           off and fade out rather than stopping at a padded margin. */}
@@ -120,7 +119,14 @@ export function FarmScreen({ onOpenCoop, onAddCoop }: FarmScreenProps) {
               <ChevronRightIcon color="var(--muted-2)" style={{ flex: "none" }} />
             )}
           </div>
-        ))}
+        )}
+        {weatherState === "error" && (
+          <button type="button" className="fp-text-button" onClick={loadWeather}>Retry live reading</button>
+        )}
+      </section>
+
+      <div style={{ padding: "12px 20px 0" }}>
+        <FarmMap farm={activeFarm} coops={activeCoops} onSelect={onOpenCoop} />
       </div>
 
       {/* Coop cards */}
@@ -234,22 +240,8 @@ export function FarmScreen({ onOpenCoop, onAddCoop }: FarmScreenProps) {
           );
         })}
 
-        {/* Add a coop → registration subpage */}
-        <button
-          onClick={onAddCoop}
-          style={{
-            border: "1.5px dashed oklch(0.87 0 0)",
-            borderRadius: 16,
-            padding: 16,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: 8,
-            background: "none",
-          }}
-        >
-          <PlusIcon color="oklch(0.45 0 0)" />
-          <span style={{ fontSize: 15, fontWeight: 600, color: "oklch(0.45 0 0)" }}>Add a coop</span>
+        <button type="button" onClick={onAddCoop} className="fp-add-coop">
+          <PlusIcon color="oklch(0.45 0 0)" /> Add a coop
         </button>
       </div>
     </>

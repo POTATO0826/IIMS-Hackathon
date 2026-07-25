@@ -9,6 +9,7 @@ interface GroupDetailScreenProps {
   /** The group's JID — "tg:-5507090710" or "…@g.us". */
   groupId: string;
   onBack: () => void;
+  onLoadIncident: (incidentId: string, coopId: string) => void;
 }
 
 type QARow = {
@@ -244,7 +245,12 @@ function Bubble({ message }: { message: MessageRow }) {
       </div>
     </div>
   );
-}
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState(false);
+  const [environment, setEnvironment] = useState<EnvironmentReading | null>(null);
+  const [environmentState, setEnvironmentState] = useState<"loading" | "ready" | "error">("loading");
+  const endRef = useRef<HTMLDivElement | null>(null);
 
 function QACard({ qa }: { qa: QARow }) {
   return (
@@ -320,48 +326,53 @@ function QACard({ qa }: { qa: QARow }) {
         <div style={{ fontSize: 15, fontWeight: 600, lineHeight: 1.4, color: "var(--ink)" }}>
           "{qa.question}"
         </div>
-      </div>
+        <i style={{ background: statusColor[group.status] }} />
+      </header>
 
-      {/* Finch's reply */}
-      <div style={{ padding: "8px 14px 14px" }}>
-        <div
-          style={{
-            display: "flex",
-            gap: 10,
-            alignItems: "flex-start",
-            background: "var(--card-soft)",
-            border: "1px solid var(--border)",
-            borderRadius: 12,
-            padding: "10px 12px",
-          }}
-        >
-          <span
-            style={{
-              width: 24,
-              height: 24,
-              borderRadius: "50%",
-              background: "var(--ink)",
-              color: "var(--card)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              fontSize: 12,
-              fontWeight: 700,
-              flex: "none",
-            }}
-          >
-            F
-          </span>
+      {groupId === "chitwan" && (
+        <section className="fp-weather-context" aria-live="polite">
+          <span className="fp-live-dot" />
           <div>
-            <div style={{ fontSize: 11.5, fontWeight: 700, color: "var(--green-ink)", marginBottom: 3 }}>
-              Finch replied
+            <strong>Real-time environment</strong>
+            <p>{weatherMessage}</p>
+          </div>
+        </section>
+      )}
+
+      <div className="fp-chat-thread" aria-live="polite">
+        {messages.map((message) => (
+          <article key={message.id} className={`fp-chat-message is-${message.role}`}>
+            {message.role === "assistant" && <span className="fp-finch-avatar">F</span>}
+            {message.role === "farm" && <span className="fp-whatsapp-avatar"><WhatsAppIcon size={16} color="white" /></span>}
+            <div>
+              {message.label && <small>{message.label}</small>}
+              <p>{message.text}</p>
+              {message.id === "alert" && (
+                <span className="fp-incident-tag"><VideoIcon size={14} /> 186 frames · UI 0–185</span>
+              )}
             </div>
             <div style={{ fontSize: 13.5, lineHeight: 1.45, whiteSpace: "pre-wrap", color: "var(--ink-soft)" }}>
               {qa.reply}
             </div>
           </div>
-        </div>
+        )}
+        <div ref={endRef} />
       </div>
+
+      <div className="fp-chat-hint">Try: “Show me the flagged part”</div>
+      <form className="fp-chat-composer" onSubmit={submit}>
+        <label htmlFor="finch-message" className="sr-only">Message Finch</label>
+        <input
+          id="finch-message"
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          placeholder="Message Finch…"
+          autoComplete="off"
+        />
+        <button type="submit" disabled={!draft.trim() || sending} aria-label="Send message">
+          <ArrowUpIcon color="var(--card)" />
+        </button>
+      </form>
     </div>
   );
 }
