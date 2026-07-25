@@ -5,8 +5,16 @@ import {
   type GroupDigest,
   type Trend,
 } from "../data";
-import { useData } from "../DataContext";
-import { WhatsAppIcon, ChevronRightIcon } from "../components/icons";
+import {
+  WhatsAppIcon,
+  ChevronRightIcon,
+  ThermometerIcon,
+  AreaIcon,
+  CalendarIcon,
+  BirdIcon,
+} from "../components/icons";
+import { StatusPill } from "../components/StatusPill";
+import { density, tempVerdict, ageLabel, type TempState } from "../lib/coopMetrics";
 
 const trendColor: Record<Trend, string> = {
   good: "var(--green)",
@@ -136,18 +144,17 @@ function InsightCard({ insight }: { insight: CoopInsight }) {
   return (
     <div
       style={{
-        background: "var(--card)",
-        border: "1px solid var(--border)",
+        background: "var(--warm-1)",
+        border: "1px solid var(--warm-border)",
         borderRadius: 16,
         overflow: "hidden",
-        boxShadow: "0 1px 2px oklch(0.2 0 0 / 0.04)",
+        boxShadow: "var(--shadow-card)",
       }}
     >
       {/* Header */}
       <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "14px 16px 10px" }}>
-        <span style={{ width: 12, height: 12, borderRadius: "50%", background: statusColor[insight.status], flex: "none" }} />
         <span style={{ fontSize: 17, fontWeight: 700, flex: 1 }}>{insight.coop}</span>
-        <span style={{ fontSize: 13, fontWeight: 600, color: "var(--muted)" }}>{insight.headline}</span>
+        <StatusPill status={insight.status} label={insight.headline} size="sm" />
       </div>
 
       {/* Quick stats: flock breakdown + activity */}
@@ -186,6 +193,9 @@ function InsightCard({ insight }: { insight: CoopInsight }) {
         </span>
       </div>
 
+      {/* Environment & flock */}
+      <EnvironmentPanel insight={insight} />
+
       {/* Metric rows */}
       <div style={{ padding: "0 16px 12px", display: "flex", flexDirection: "column", borderTop: "1px solid var(--border)" }}>
         <MetricRow label="Care" text={insight.care.text} trend={insight.care.trend} />
@@ -217,6 +227,158 @@ function InsightCard({ insight }: { insight: CoopInsight }) {
         <span style={{ fontSize: 12, color: "var(--muted-2)" }}>{insight.sentAt}</span>
         <span style={{ fontSize: 12, fontWeight: 700, color: "oklch(0.58 0.11 235)" }}>✓✓</span>
       </div>
+    </div>
+  );
+}
+
+// Temperature-gauge display scale (°C). Wide enough to cover a cold night
+// through to brooding heat, so the ideal band and the marker both sit sensibly.
+const GAUGE_MIN = 10;
+const GAUGE_MAX = 38;
+const gaugePct = (t: number) =>
+  Math.max(0, Math.min(100, ((t - GAUGE_MIN) / (GAUGE_MAX - GAUGE_MIN)) * 100));
+
+const tempTone: Record<TempState, { color: string; ink: string }> = {
+  cold: { color: "var(--cool)", ink: "var(--cool-ink)" },
+  ok: { color: "var(--green)", ink: "var(--green-ink)" },
+  hot: { color: "var(--red)", ink: "var(--red-ink)" },
+};
+
+function EnvironmentPanel({ insight }: { insight: CoopInsight }) {
+  const { flock, space, climate, chickens } = insight;
+  const d = density(chickens, space.areaSqFt);
+  const verdict = tempVerdict(climate.tempC, flock.ageDays);
+
+  return (
+    <div style={{ padding: "4px 16px 14px", borderTop: "1px solid var(--warm-border)" }}>
+      <div style={{ ...sectionLabel, padding: "10px 0 8px" }}>Coop environment &amp; flock</div>
+
+      {/* Flock + housing tiles */}
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+        <EnvTile
+          icon={<BirdIcon size={14} color="var(--muted-2)" />}
+          label="Species"
+          value={flock.species}
+        />
+        <EnvTile
+          icon={<CalendarIcon size={14} color="var(--muted-2)" />}
+          label="Flock age"
+          value={ageLabel(flock.ageDays)}
+        />
+        <EnvTile
+          icon={<AreaIcon size={14} color="var(--muted-2)" />}
+          label="Coop size"
+          value={`${space.areaSqFt} ft²`}
+        />
+        <EnvTile
+          icon={<span style={{ fontSize: 12 }}>🐔</span>}
+          label="Space / bird"
+          value={`${d.sqFtPerBird.toFixed(1)} ft²`}
+          chip={d.crowded ? { text: "Tight", tone: "amber" } : undefined}
+        />
+      </div>
+
+      {/* Temperature gauge */}
+      <div style={{ marginTop: 12 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: 7 }}>
+          <ThermometerIcon size={14} color={tempTone[verdict.state].ink} />
+          <span style={{ fontSize: 13, fontWeight: 700, color: "var(--ink-soft)", flex: 1 }}>
+            Temperature
+          </span>
+          <span style={{ fontSize: 13, fontWeight: 700, color: tempTone[verdict.state].ink }}>
+            {climate.tempC}°C
+          </span>
+        </div>
+
+        {/* Track with the ideal band + a current-temperature marker. */}
+        <div
+          style={{
+            position: "relative",
+            height: 10,
+            borderRadius: 999,
+            background: "oklch(0.93 0 0)",
+            overflow: "visible",
+          }}
+        >
+          <span
+            style={{
+              position: "absolute",
+              left: `${gaugePct(verdict.range.min)}%`,
+              width: `${gaugePct(verdict.range.max) - gaugePct(verdict.range.min)}%`,
+              top: 0,
+              bottom: 0,
+              background: "var(--green-soft)",
+              border: "1px solid var(--green)",
+              borderRadius: 999,
+            }}
+          />
+          <span
+            style={{
+              position: "absolute",
+              left: `${gaugePct(climate.tempC)}%`,
+              top: -3,
+              width: 4,
+              height: 16,
+              borderRadius: 999,
+              background: tempTone[verdict.state].color,
+              transform: "translateX(-2px)",
+              boxShadow: "0 0 0 2px var(--warm-1)",
+            }}
+          />
+        </div>
+
+        <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 8 }}>
+          <span style={{ fontSize: 12.5, color: tempTone[verdict.state].ink, fontWeight: 600 }}>
+            {verdict.label}
+          </span>
+          <span style={{ fontSize: 12, color: "var(--muted-2)", marginLeft: "auto" }}>
+            ideal {verdict.range.min}–{verdict.range.max}°C · {climate.humidityPct}% humidity
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function EnvTile({
+  icon,
+  label,
+  value,
+  chip,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  value: string;
+  chip?: { text: string; tone: "amber" };
+}) {
+  return (
+    <div
+      style={{
+        background: "var(--warm-tint)",
+        border: "1px solid var(--warm-border)",
+        borderRadius: 12,
+        padding: "9px 11px",
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        {icon}
+        <span style={{ fontSize: 10.5, fontWeight: 600, color: "var(--muted-2)", flex: 1 }}>{label}</span>
+        {chip && (
+          <span
+            style={{
+              fontSize: 9.5,
+              fontWeight: 700,
+              color: "var(--amber-ink)",
+              background: "var(--amber-soft)",
+              borderRadius: 999,
+              padding: "2px 6px",
+            }}
+          >
+            {chip.text}
+          </span>
+        )}
+      </div>
+      <div style={{ fontSize: 15, fontWeight: 700, color: "var(--ink)", marginTop: 3 }}>{value}</div>
     </div>
   );
 }
