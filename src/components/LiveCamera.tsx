@@ -9,11 +9,16 @@ import {
   PlayIcon,
 } from "./icons";
 
-const BLUE = "#3478F6";
 const RED = "var(--red)";
 
-const NORMAL_LABEL = "normal";
-const FLAGGED_LABEL = "moving less";
+/** Every detected bird carries its own verdict, so the boxes are coloured per
+ *  chicken rather than "the first N are flagged". Same three states the coop
+ *  cards and the Insights tab use. */
+const HEALTH_STYLE = {
+  healthy: { color: "#12A150", fill: "transparent", label: "healthy" },
+  watch: { color: "#D48806", fill: "oklch(0.75 0.14 75 / 0.16)", label: "watch" },
+  care: { color: RED, fill: "oklch(0.6 0.14 30 / 0.20)", label: "needs care" },
+} as const;
 
 /** Above this many detections the per-box labels turn into unreadable clutter. */
 const LABEL_LIMIT_INLINE = 12;
@@ -21,11 +26,9 @@ const LABEL_LIMIT_EXPANDED = 30;
 
 interface LiveCameraProps {
   frames: LiveFrame[];
-  /**
-   * How many detected chickens to flag red as "moving less than usual".
-   * The remaining chickens are drawn as plain blue detection boxes.
-   */
-  flagged: number;
+  /** Accepted for compatibility with older callers. Each bird now carries its
+   *  own verdict in the frame data, so nothing reads this. */
+  flagged?: number;
   /** ms between frames. */
   interval?: number;
   height?: number;
@@ -33,11 +36,12 @@ interface LiveCameraProps {
 
 // Plays a sequence of real annotated poultry frames like a live camera feed,
 // overlaying the chicken detection boxes from the dataset on top of each frame.
-// A subset of chickens is flagged red ("moving less than usual"); the rest are
-// plain blue detections. Tapping the expand icon opens the feed fullscreen,
-// where the boxes are big enough to read and the playback can be stepped
-// frame by frame.
-export function LiveCamera({ frames, flagged, interval = 700, height = 190 }: LiveCameraProps) {
+// Every box is coloured by that bird's condition — green healthy, amber worth
+// watching, red needs care — so the feed shows which chickens are the problem,
+// not just that chickens are present. Tapping the expand icon opens the feed
+// fullscreen, where the boxes are big enough to read and the playback can be
+// stepped frame by frame.
+export function LiveCamera({ frames, interval = 700, height = 190 }: LiveCameraProps) {
   const [i, setI] = useState(0);
   const [playing, setPlaying] = useState(true);
   const [expanded, setExpanded] = useState(false);
@@ -76,7 +80,7 @@ export function LiveCamera({ frames, flagged, interval = 700, height = 190 }: Li
   const frame = frames[i];
   if (!frame) return null;
 
-  const flaggedHere = Math.min(flagged, frame.boxes.length);
+  const flaggedHere = frame.care;
 
   return (
     <>
@@ -90,7 +94,7 @@ export function LiveCamera({ frames, flagged, interval = 700, height = 190 }: Li
           overflow: "hidden",
         }}
       >
-        <CameraStage frame={frame} flagged={flagged} expanded={false} />
+        <CameraStage frame={frame} expanded={false} />
 
         {/* LIVE badge */}
         <span style={badgeStyle("left")}>
@@ -139,7 +143,7 @@ export function LiveCamera({ frames, flagged, interval = 700, height = 190 }: Li
         </span>
       </div>
 
-      <Legend flagged={flaggedHere} style={{ marginTop: 10 }} />
+      <Legend care={frame.care} watch={frame.watch} style={{ marginTop: 10 }} />
 
       {expanded && (
         <div
@@ -170,7 +174,7 @@ export function LiveCamera({ frames, flagged, interval = 700, height = 190 }: Li
               </div>
               <div style={{ color: "oklch(0.75 0 0)", fontSize: 13, marginTop: 2 }}>
                 {frame.boxes.length} chickens detected
-                {flaggedHere > 0 && ` · ${flaggedHere} moving less than usual`}
+                {flaggedHere > 0 && ` · ${flaggedHere} need care`}
               </div>
             </div>
             <button
@@ -205,7 +209,7 @@ export function LiveCamera({ frames, flagged, interval = 700, height = 190 }: Li
               background: "oklch(0.18 0 0)",
             }}
           >
-            <CameraStage frame={frame} flagged={flagged} expanded />
+            <CameraStage frame={frame} expanded />
           </div>
 
           {/* Controls */}
@@ -220,7 +224,7 @@ export function LiveCamera({ frames, flagged, interval = 700, height = 190 }: Li
               gap: 16,
             }}
           >
-            <Legend flagged={flaggedHere} dark />
+            <Legend care={frame.care} watch={frame.watch} dark />
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <ControlButton label="Previous frame" onClick={() => stepFrame(-1)}>
                 <ChevronLeftIcon size={18} color="oklch(0.99 0 0)" />
@@ -267,11 +271,9 @@ export function LiveCamera({ frames, flagged, interval = 700, height = 190 }: Li
  */
 function CameraStage({
   frame,
-  flagged,
   expanded,
 }: {
   frame: LiveFrame;
-  flagged: number;
   expanded: boolean;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -328,11 +330,12 @@ function CameraStage({
         style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }}
       />
 
-      {/* Detection overlays. Blue = moving normally, red = moving less. */}
+      {/* Detection overlays, one per bird, coloured by that bird's condition. */}
       {scale > 0 &&
         frame.boxes.map((b, idx) => {
-          const isFlagged = idx < flagged;
-          const color = isFlagged ? RED : BLUE;
+          const health = HEALTH_STYLE[b.s] ?? HEALTH_STYLE.healthy;
+          const isFlagged = b.s !== "healthy";
+          const color = health.color;
           // Flagged birds are always named; the rest only when the frame is
           // sparse enough for the labels to stay legible.
           const showLabel = isFlagged || labelled;
@@ -346,7 +349,7 @@ function CameraStage({
                 width: b.w * picW,
                 height: b.h * picH,
                 border: `${strokeWidth}px solid ${color}`,
-                background: isFlagged ? "oklch(0.6 0.14 30 / 0.16)" : "transparent",
+                background: health.fill,
                 borderRadius: 4,
                 boxSizing: "border-box",
                 pointerEvents: "none",
@@ -369,7 +372,7 @@ function CameraStage({
                     whiteSpace: "nowrap",
                   }}
                 >
-                  {isFlagged ? FLAGGED_LABEL : NORMAL_LABEL}
+                  {health.label}
                 </span>
               )}
             </span>
@@ -379,13 +382,15 @@ function CameraStage({
   );
 }
 
-/** Explains what the two box colours mean. */
+/** Explains what the three box colours mean, with this frame's counts. */
 function Legend({
-  flagged,
+  care,
+  watch,
   dark = false,
   style,
 }: {
-  flagged: number;
+  care: number;
+  watch: number;
   dark?: boolean;
   style?: React.CSSProperties;
 }) {
@@ -403,10 +408,15 @@ function Legend({
         ...style,
       }}
     >
-      <LegendKey color={BLUE} label="Moving normally" textColor={textColor} />
+      <LegendKey color={HEALTH_STYLE.healthy.color} label="Healthy" textColor={textColor} />
       <LegendKey
-        color={RED}
-        label={flagged > 0 ? `Moving less than usual (${flagged})` : "Moving less than usual"}
+        color={HEALTH_STYLE.watch.color}
+        label={watch > 0 ? `Watch (${watch})` : "Watch"}
+        textColor={textColor}
+      />
+      <LegendKey
+        color={HEALTH_STYLE.care.color}
+        label={care > 0 ? `Needs care (${care})` : "Needs care"}
         textColor={textColor}
       />
     </div>

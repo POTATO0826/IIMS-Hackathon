@@ -19,9 +19,8 @@
 
 import { ConvexHttpClient } from "convex/browser";
 import { anyApi } from "convex/server";
-import { readFileSync } from "node:fs";
-import { basename } from "node:path";
 import { frameOfTheDay } from "./coopFrames.mjs";
+import { annotateFrame, describeFrame } from "./annotate.mjs";
 import "dotenv/config";
 
 const {
@@ -73,18 +72,14 @@ async function sendMessage(chatId, text) {
 // message with the picture following rather than being truncated.
 const CAPTION_LIMIT = 1024;
 
-/** Post a local file as a native photo. multipart/form-data, because Telegram
+/** Post an image buffer as a native photo. multipart/form-data, because Telegram
  *  only accepts a file upload that way — a JSON body can carry a URL or a
- *  previously uploaded file_id, neither of which we have for a local frame. */
-async function sendPhoto(chatId, filePath, caption) {
+ *  previously uploaded file_id, neither of which we have for a rendered frame. */
+async function sendPhoto(chatId, jpeg, caption, filename = "coop.jpg") {
   const form = new FormData();
   form.append("chat_id", chatId);
   if (caption) form.append("caption", caption);
-  form.append(
-    "photo",
-    new Blob([readFileSync(filePath)], { type: "image/jpeg" }),
-    basename(filePath),
-  );
+  form.append("photo", new Blob([jpeg], { type: "image/jpeg" }), filename);
 
   const res = await fetch(`${API}/sendPhoto`, { method: "POST", body: form });
   const body = await res.json().catch(() => ({}));
@@ -151,17 +146,24 @@ async function flush() {
       // birds is the point of a camera, and it lands as one notification when
       // the text fits in a caption.
       const frame = digest.focusCoop ? frameOfTheDay(digest.focusCoop.slug) : null;
+      // Boxes are drawn onto the frame, so the morning picture shows which
+      // birds the check-up is talking about rather than just some chickens.
+      const jpeg = frame
+        ? await annotateFrame(frame.path, frame.boxes, describeFrame(frame.boxes))
+        : null;
+      const filename = frame ? `${digest.focusCoop.slug}-${frame.id}.jpg` : undefined;
       let sent;
 
-      if (frame && digest.text.length <= CAPTION_LIMIT) {
-        sent = await sendPhoto(chatId, frame.path, digest.text);
+      if (jpeg && digest.text.length <= CAPTION_LIMIT) {
+        sent = await sendPhoto(chatId, jpeg, digest.text, filename);
       } else {
         sent = await sendMessage(chatId, digest.text);
-        if (frame) {
+        if (jpeg) {
           await sendPhoto(
             chatId,
-            frame.path,
-            `${digest.focusCoop.name} — latest camera frame, ${frame.birds} birds detected`,
+            jpeg,
+            `${digest.focusCoop.name} — ${describeFrame(frame.boxes)}`,
+            filename,
           );
         }
       }

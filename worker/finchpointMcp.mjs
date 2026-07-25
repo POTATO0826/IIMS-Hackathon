@@ -18,10 +18,10 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { basename, dirname, join } from "node:path";
-import { randomFrame } from "./coopFrames.mjs";
+import { dirname, join } from "node:path";
+import { randomFrame, clipFrames } from "./coopFrames.mjs";
+import { annotateFrame, buildClipBuffer, describeFrame } from "./annotate.mjs";
 import "dotenv/config";
 
 // Hermes spawns this from its own working directory, so .env is resolved
@@ -29,11 +29,15 @@ import "dotenv/config";
 const here = dirname(fileURLToPath(import.meta.url));
 process.loadEnvFile?.(join(here, ".env"));
 
-const {
-  CONVEX_SITE_URL,
-  INGEST_SECRET,
-  FINCHPOINT_GROUP_JID = "tg:-5507090710",
-} = process.env;
+const { CONVEX_SITE_URL, INGEST_SECRET } = process.env;
+
+// Which chat this server speaks for, as `node finchpointMcp.mjs tg:-5507090710`.
+// One process per Telegram group: Hermes has no way to scope a toolset to a
+// channel, so instead each group gets its own server pinned to its own Convex
+// group — and because Convex scopes coops by group, the Riverside chat's tools
+// physically cannot return New coop's data.
+const FINCHPOINT_GROUP_JID =
+  process.argv[2] || process.env.FINCHPOINT_GROUP_JID || "tg:-5507090710";
 
 if (!CONVEX_SITE_URL || !INGEST_SECRET) {
   // stderr only — stdout is the JSON-RPC channel and must stay clean.
@@ -99,23 +103,30 @@ function zodShapeFor(parameters) {
 const { TELEGRAM_BOT_TOKEN } = process.env;
 const chatId = FINCHPOINT_GROUP_JID.replace(/^tg:/, "");
 
-async function postPhoto(filePath, caption) {
+const COOP_LABEL = { new: "New coop", riverside: "Riverside coop", home: "Home coop" };
+const coopLabel = (slug) => COOP_LABEL[slug] ?? slug;
+
+/** Upload a buffer to this server's chat. `kind` picks the Telegram method and
+ *  the form field — sendPhoto/photo for a still, sendVideo/video for a clip. */
+async function postMedia(kind, buffer, filename, caption) {
+  const method = kind === "video" ? "sendVideo" : "sendPhoto";
   const form = new FormData();
   form.append("chat_id", chatId);
   if (caption) form.append("caption", caption);
   form.append(
-    "photo",
-    new Blob([readFileSync(filePath)], { type: "image/jpeg" }),
-    basename(filePath),
+    kind,
+    new Blob([buffer], { type: kind === "video" ? "video/mp4" : "image/jpeg" }),
+    filename,
   );
+  if (kind === "video") form.append("supports_streaming", "true");
 
   const res = await fetch(
-    `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendPhoto`,
+    `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/${method}`,
     { method: "POST", body: form },
   );
   const body = await res.json().catch(() => ({}));
   if (!res.ok || !body.ok) {
-    throw new Error(body.description ?? `sendPhoto ${res.status}`);
+    throw new Error(body.description ?? `${method} ${res.status}`);
   }
   return body.result;
 }
@@ -204,17 +215,21 @@ if (TELEGRAM_BOT_TOKEN) {
       }
 
       try {
-        // Deliberately no caption: the model writes the commentary in its own
-        // reply, which arrives right after and reads more naturally than a
-        // caption written by a tool that cannot see the coop's status.
-        const sent = await postPhoto(frame.path);
-        const summary = `Posted the latest ${slug} camera frame to the group (${frame.birds} birds visible, frame ${frame.id}).`;
-        await recordPhoto(`[camera frame — ${slug}]`, sent?.message_id);
+        const summary = describeFrame(frame.boxes);
+        // Boxes are burned into the JPEG: a chat cannot overlay them the way
+        // the app does, and a picture of undifferentiated chickens next to a
+        // claim that three are sick proves nothing.
+        const jpeg = await annotateFrame(frame.path, frame.boxes, summary);
+        const sent = await postMedia("photo", jpeg, `${slug}-frame-${frame.id}.jpg`);
+        await recordPhoto(`[camera frame — ${slug}: ${summary}]`, sent?.message_id);
         return {
           content: [
             {
               type: "text",
-              text: `${summary} Now tell the group what this coop's status is, using coop_status.`,
+              text:
+                `Posted an annotated ${slug} camera frame to the group — ${summary}. ` +
+                `Green boxes are healthy birds, amber worth watching, red needs care. ` +
+                `Now tell the group what it shows, using coop_status for the detail.`,
             },
           ],
         };
@@ -226,10 +241,66 @@ if (TELEGRAM_BOT_TOKEN) {
       }
     },
   );
+
+  server.registerTool(
+    "show_coop_clip",
+    {
+      description:
+        "Post a few seconds of camera footage from one coop into the group chat, with the detection boxes drawn on every bird. Use it when someone asks for a clip, a video, footage, or to watch a coop rather than see one picture. Takes the coop slug from farm_overview. The clip is sent for you.",
+      inputSchema: {
+        coop: z
+          .string()
+          .describe('Coop slug from farm_overview, e.g. "new" or "riverside".'),
+      },
+    },
+    async ({ coop }) => {
+      const slug = String(coop ?? "").trim().toLowerCase();
+      const frames = clipFrames(slug, 8);
+      if (frames.length === 0) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: `No camera footage is available for "${coop}". Call farm_overview for the coop slugs.`,
+            },
+          ],
+          isError: true,
+        };
+      }
+
+      try {
+        const summary = describeFrame(frames[0].boxes);
+        const mp4 = await buildClipBuffer(frames, { fps: 2 });
+        const sent = await postMedia(
+          "video",
+          mp4,
+          `${slug}-clip.mp4`,
+          `${coopLabel(slug)} · ${summary}`,
+        );
+        await recordPhoto(`[camera clip — ${slug}: ${summary}]`, sent?.message_id);
+        return {
+          content: [
+            {
+              type: "text",
+              text:
+                `Posted a ${frames.length}-frame ${slug} clip to the group — ${summary}. ` +
+                `Now say what it shows, using coop_status for the detail.`,
+            },
+          ],
+        };
+      } catch (e) {
+        return {
+          content: [{ type: "text", text: `Could not post the clip: ${e.message}` }],
+          isError: true,
+        };
+      }
+    },
+  );
 }
 
 console.error(
-  `finchpoint-mcp: serving ${tools.length}${TELEGRAM_BOT_TOKEN ? " + 1 photo" : ""} tools for ${FINCHPOINT_GROUP_JID}`,
+  `finchpoint-mcp: serving ${tools.length}${TELEGRAM_BOT_TOKEN ? " + 2 media" : ""}` +
+    ` tools for ${FINCHPOINT_GROUP_JID}`,
 );
 
 await server.connect(new StdioServerTransport());

@@ -75,7 +75,29 @@ export function frameForCoop(coopSlug, index) {
   const path = join(framesDir, frame.src);
   if (!existsSync(path)) return null;
 
-  return { path, birds: frame.boxes.length, id: frame.id };
+  return {
+    path,
+    id: frame.id,
+    birds: frame.boxes.length,
+    boxes: frame.boxes,
+    care: frame.care ?? 0,
+    watch: frame.watch ?? 0,
+  };
+}
+
+/** A run of consecutive frames for a clip. Consecutive rather than random so
+ *  the birds move naturally between frames instead of teleporting. */
+export function clipFrames(coopSlug, count = 8) {
+  const all = (load()[coopSlug] ?? []).filter((f) => f.boxes.length > 0);
+  if (all.length === 0) return [];
+
+  const span = Math.min(count, all.length);
+  const start = Math.floor(Math.random() * (all.length - span + 1));
+
+  return all.slice(start, start + span).flatMap((frame) => {
+    const path = join(framesDir, frame.src);
+    return existsSync(path) ? [{ path, boxes: frame.boxes, id: frame.id }] : [];
+  });
 }
 
 /** Rotates daily, so the morning check-up does not repeat one still image. */
