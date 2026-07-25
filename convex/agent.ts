@@ -24,9 +24,29 @@ import type { Id } from "./_generated/dataModel";
 // OpenAI-compatible function definitions. Pass straight into the `tools` field
 // of a chat completion request.
 
-const READ_TOOLS = ["coop_status", "farm_summary", "open_alerts", "who_is", "coop_history"];
+const READ_TOOLS = [
+  "farm_overview",
+  "coop_status",
+  "farm_summary",
+  "open_alerts",
+  "who_is",
+  "coop_history",
+];
 
 export const TOOL_SPECS = [
+  {
+    type: "function",
+    function: {
+      // Listed first, and deliberately argument-free. A model that does not
+      // already know this farm's vocabulary will otherwise guess coop names
+      // and get nothing back — which reads to the farmer as "the bot has no
+      // data", when in fact it just had no way to learn the names.
+      name: "farm_overview",
+      description:
+        "Start here whenever you do not already know this chat's farm and coops. Takes no arguments. Returns the farm this chat belongs to and every coop it covers: the display name, the slug to pass to the other tools, breed, bird count, current status and today's one-line note. Never guess a coop or farm name — call this first.",
+      parameters: { type: "object", properties: {} },
+    },
+  },
   {
     type: "function",
     function: {
@@ -377,6 +397,41 @@ export const readTool = query({
     const input = (args ?? {}) as Record<string, unknown>;
 
     switch (name) {
+      case "farm_overview": {
+        const group = groupJid
+          ? await ctx.db
+              .query("groups")
+              .withIndex("by_jid", (q) => q.eq("jid", groupJid))
+              .unique()
+          : null;
+        if (!group) return { error: "This chat is not registered to a group yet." };
+
+        const farm = group.farmId ? await ctx.db.get(group.farmId) : null;
+        const coops = [];
+        for (const coopId of group.coopIds) {
+          const coop = await ctx.db.get(coopId);
+          if (!coop) continue;
+          const carer = coop.caredForBy ? await ctx.db.get(coop.caredForBy) : null;
+          coops.push({
+            name: coop.name,
+            slug: coop.slug,
+            breed: coop.breed,
+            chickens: coop.chickens,
+            status: coop.status,
+            note: coop.note,
+            carer: carer && "name" in carer ? carer.name : null,
+          });
+        }
+
+        return {
+          group: group.name,
+          farm: farm && "name" in farm ? farm.name : null,
+          farmSlug: farm && "slug" in farm ? farm.slug : null,
+          coops,
+          hint: "Pass a coop's slug to coop_status or coop_history.",
+        };
+      }
+
       case "coop_status": {
         const ref = String(input.coop ?? "");
         return (

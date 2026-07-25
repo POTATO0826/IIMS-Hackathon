@@ -1,13 +1,52 @@
-import { groups, statusColor, type QAItem } from "../data";
+import { useState } from "react";
+import { useQuery } from "convex/react";
+import { api } from "../../convex/_generated/api";
+import { statusColor, type HealthStatus } from "../data";
 import { ChevronLeftIcon, WhatsAppIcon } from "../components/icons";
+import { platformOf } from "./MessagesScreen";
 
 interface GroupDetailScreenProps {
+  /** The group's JID — "tg:-5507090710" or "…@g.us". */
   groupId: string;
   onBack: () => void;
 }
 
+type QARow = {
+  _id: string;
+  askerName: string;
+  askerInitials: string;
+  askerColor: string;
+  question: string;
+  reply: string;
+  topic: string;
+  ts: number;
+};
+
+type MessageRow = {
+  _id: string;
+  sender: string;
+  senderIsBot: boolean;
+  text: string;
+  ts: number;
+  kind?: "chat" | "answer" | "alert" | "digest";
+};
+
+/** Device-local clock. The backend's own labels are in farm time (Nepal), which
+ *  reads as wrong next to a phone showing local time. */
+const clock = (ts: number) =>
+  new Date(ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
 export function GroupDetailScreen({ groupId, onBack }: GroupDetailScreenProps) {
-  const group = groups.find((g) => g.id === groupId) ?? groups[0]!;
+  const [view, setView] = useState<"qa" | "transcript">("qa");
+
+  const groups = useQuery(api.groups.list);
+  const qa = useQuery(api.qa.listByGroup, { groupJid: groupId }) as QARow[] | undefined;
+  const messages = useQuery(api.messages.listByGroup, { groupJid: groupId }) as
+    | MessageRow[]
+    | undefined;
+
+  const group = groups?.find((g) => g.jid === groupId);
+  const platform = platformOf(groupId);
 
   return (
     <>
@@ -35,7 +74,7 @@ export function GroupDetailScreen({ groupId, onBack }: GroupDetailScreenProps) {
             width: 40,
             height: 40,
             borderRadius: 12,
-            background: group.color,
+            background: group?.color ?? "var(--muted-2)",
             color: "var(--card)",
             display: "flex",
             alignItems: "center",
@@ -45,48 +84,169 @@ export function GroupDetailScreen({ groupId, onBack }: GroupDetailScreenProps) {
             flex: "none",
           }}
         >
-          {group.initials}
+          {group?.initials ?? "…"}
         </span>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 17, fontWeight: 700 }}>{group.name}</div>
-          <div style={{ fontSize: 13, color: "var(--muted)" }}>{group.members.join(", ")}</div>
+          <div style={{ fontSize: 17, fontWeight: 700 }}>{group?.name ?? "Loading…"}</div>
+          <div style={{ fontSize: 13, color: "var(--muted)" }}>
+            {platform}
+            {group?.members.length ? ` · ${group.members.join(", ")}` : ""}
+          </div>
         </div>
-        <span
-          style={{ width: 12, height: 12, borderRadius: "50%", background: statusColor[group.status], flex: "none" }}
-        />
+        {group && (
+          <span
+            style={{
+              width: 12,
+              height: 12,
+              borderRadius: "50%",
+              background: statusColor[group.status as HealthStatus],
+              flex: "none",
+            }}
+          />
+        )}
       </div>
 
-      {/* Detected Q&A note */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 8,
-          margin: "0 20px",
-          padding: "10px 12px",
-          background: "var(--green-soft)",
-          borderRadius: 12,
-          fontSize: 12.5,
-          color: "var(--green-ink)",
-        }}
-      >
-        <WhatsAppIcon size={14} color="var(--green-ink)" />
-        <span style={{ flex: 1 }}>
-          Finch detected {group.qa.length} questions in this group and answered them.
-        </span>
-      </div>
-
-      {/* Q&A cards */}
-      <div style={{ display: "flex", flexDirection: "column", gap: 12, padding: "14px 20px 24px" }}>
-        {group.qa.map((qa) => (
-          <QACard key={qa.id} qa={qa} />
+      {/* View switch */}
+      <div style={{ display: "flex", gap: 6, padding: "4px 20px 0" }}>
+        {(["qa", "transcript"] as const).map((key) => (
+          <button
+            key={key}
+            onClick={() => setView(key)}
+            style={{
+              flex: 1,
+              border: "1px solid var(--border)",
+              borderRadius: 999,
+              padding: "7px 0",
+              fontSize: 13,
+              fontWeight: 600,
+              background: view === key ? "var(--ink)" : "var(--card)",
+              color: view === key ? "var(--card)" : "var(--muted)",
+            }}
+          >
+            {key === "qa"
+              ? `Q&A${qa ? ` · ${qa.length}` : ""}`
+              : `Transcript${messages ? ` · ${messages.length}` : ""}`}
+          </button>
         ))}
       </div>
+
+      {view === "qa" ? (
+        <>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              margin: "12px 20px 0",
+              padding: "10px 12px",
+              background: "var(--green-soft)",
+              borderRadius: 12,
+              fontSize: 12.5,
+              color: "var(--green-ink)",
+            }}
+          >
+            <WhatsAppIcon size={14} color="var(--green-ink)" />
+            <span style={{ flex: 1 }}>
+              {qa === undefined
+                ? "Loading questions…"
+                : `Finch detected ${qa.length} question${qa.length === 1 ? "" : "s"} in this group and answered ${qa.length === 1 ? "it" : "them"}.`}
+            </span>
+          </div>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: 12, padding: "14px 20px 24px" }}>
+            {qa?.length === 0 && (
+              <Empty text="No questions yet. Ask Finch something in the chat." />
+            )}
+            {qa?.map((item) => <QACard key={item._id} qa={item} />)}
+          </div>
+        </>
+      ) : (
+        <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "14px 20px 24px" }}>
+          {messages?.length === 0 && <Empty text="No messages recorded yet." />}
+          {messages?.map((m) => <Bubble key={m._id} message={m} />)}
+        </div>
+      )}
     </>
   );
 }
 
-function QACard({ qa }: { qa: QAItem }) {
+function Empty({ text }: { text: string }) {
+  return (
+    <div
+      style={{
+        background: "var(--card-soft)",
+        border: "1px dashed var(--border)",
+        borderRadius: 16,
+        padding: "22px 16px",
+        textAlign: "center",
+        fontSize: 13.5,
+        color: "var(--muted)",
+      }}
+    >
+      {text}
+    </div>
+  );
+}
+
+/** One line of the raw chat. Digests and alerts are the bot talking unprompted,
+ *  so they are labelled rather than left to look like an ordinary reply. */
+function Bubble({ message }: { message: MessageRow }) {
+  const pushed = message.kind === "digest" || message.kind === "alert";
+
+  return (
+    <div
+      style={{
+        alignSelf: message.senderIsBot ? "flex-end" : "flex-start",
+        maxWidth: "85%",
+        background: pushed
+          ? "var(--green-soft)"
+          : message.senderIsBot
+            ? "var(--card-soft)"
+            : "var(--card)",
+        border: "1px solid var(--border)",
+        borderRadius: 14,
+        padding: "9px 12px",
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 6,
+          fontSize: 11.5,
+          fontWeight: 700,
+          color: message.senderIsBot ? "var(--green-ink)" : "var(--ink-soft)",
+          marginBottom: 3,
+        }}
+      >
+        <span>{message.sender}</span>
+        {pushed && (
+          <span
+            style={{
+              fontSize: 10,
+              fontWeight: 700,
+              letterSpacing: "0.04em",
+              textTransform: "uppercase",
+              background: "var(--card)",
+              borderRadius: 999,
+              padding: "1px 6px",
+            }}
+          >
+            {message.kind === "digest" ? "Check-up" : "Alert"}
+          </span>
+        )}
+        <span style={{ marginLeft: "auto", fontWeight: 400, color: "var(--muted-2)" }}>
+          {clock(message.ts)}
+        </span>
+      </div>
+      <div style={{ fontSize: 13.5, lineHeight: 1.45, whiteSpace: "pre-wrap", color: "var(--ink)" }}>
+        {message.text}
+      </div>
+    </div>
+  );
+}
+
+function QACard({ qa }: { qa: QARow }) {
   return (
     <div
       style={{
@@ -126,7 +286,7 @@ function QACard({ qa }: { qa: QAItem }) {
         </span>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 14, fontWeight: 700 }}>{qa.askerName}</div>
-          <div style={{ fontSize: 11.5, color: "var(--muted-2)" }}>asked · {qa.time}</div>
+          <div style={{ fontSize: 11.5, color: "var(--muted-2)" }}>asked · {clock(qa.ts)}</div>
         </div>
         <span
           style={{
@@ -145,7 +305,16 @@ function QACard({ qa }: { qa: QAItem }) {
 
       {/* Question */}
       <div style={{ padding: "12px 14px 6px" }}>
-        <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--muted-2)", marginBottom: 6 }}>
+        <div
+          style={{
+            fontSize: 11,
+            fontWeight: 700,
+            letterSpacing: "0.06em",
+            textTransform: "uppercase",
+            color: "var(--muted-2)",
+            marginBottom: 6,
+          }}
+        >
           Question
         </div>
         <div style={{ fontSize: 15, fontWeight: 600, lineHeight: 1.4, color: "var(--ink)" }}>
@@ -187,7 +356,9 @@ function QACard({ qa }: { qa: QAItem }) {
             <div style={{ fontSize: 11.5, fontWeight: 700, color: "var(--green-ink)", marginBottom: 3 }}>
               Finch replied
             </div>
-            <div style={{ fontSize: 13.5, lineHeight: 1.45, color: "var(--ink-soft)" }}>{qa.reply}</div>
+            <div style={{ fontSize: 13.5, lineHeight: 1.45, whiteSpace: "pre-wrap", color: "var(--ink-soft)" }}>
+              {qa.reply}
+            </div>
           </div>
         </div>
       </div>

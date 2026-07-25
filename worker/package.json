@@ -2,12 +2,14 @@
   "name": "finchpoint-hermes-worker",
   "private": true,
   "type": "module",
-  "description": "WhatsApp <-> Hermes bridge that logs group messages into Convex",
+  "description": "Chat <-> Hermes bridges that log group messages into Convex",
   "scripts": {
-    "start": "node hermesBot.mjs"
+    "start": "node hermesBot.mjs",
+    "telegram": "node telegramOutbox.mjs"
   },
   "dependencies": {
     "@hapi/boom": "^10.0.1",
+    "@modelcontextprotocol/sdk": "^1.29.0",
     "@whiskeysockets/baileys": "^6.7.9",
     "convex": "^1.17.0",
     "dotenv": "^16.4.5",

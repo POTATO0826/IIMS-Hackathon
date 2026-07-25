@@ -128,13 +128,18 @@ function shouldAnswer(text, senderIsBot) {
   return t.includes(BOT_NAME.toLowerCase()) || text.trim().endsWith("?");
 }
 
+/** Groups from other platforms live in the same `groups` table — Telegram ones
+ *  carry a `tg:` prefix and are pushed by telegramOutbox.mjs. Claiming one here
+ *  would mark it delivered without anyone having received it. */
+const isWhatsApp = (jid) => typeof jid === "string" && jid.endsWith("@g.us");
+
 /** Push anything Convex has queued: alerts raised by the rollup, and the
  *  morning digest. Both are marked delivered only after WhatsApp accepts them,
  *  so a crash mid-send retries rather than drops. */
 async function flushOutbox(sock) {
   try {
     for (const alert of await convex.query(anyApi.alerts.pending, {})) {
-      if (!alert.groupJid) continue;
+      if (!isWhatsApp(alert.groupJid)) continue;
       const text = alert.body ? `⚠️ ${alert.title}\n${alert.body}` : `⚠️ ${alert.title}`;
       await sock.sendMessage(alert.groupJid, { text });
       await convex.mutation(anyApi.alerts.markDelivered, { alertId: alert.id });
@@ -142,7 +147,7 @@ async function flushOutbox(sock) {
     }
 
     for (const digest of await convex.query(anyApi.digests.pending, {})) {
-      if (!digest.groupJid) continue;
+      if (!isWhatsApp(digest.groupJid)) continue;
       await sock.sendMessage(digest.groupJid, { text: digest.text });
       await convex.mutation(anyApi.digests.markDelivered, { digestId: digest.id });
       console.log("Sent digest to", digest.groupName);

@@ -23,6 +23,7 @@ import type * as observations from "../observations.js";
 import type * as people from "../people.js";
 import type * as qa from "../qa.js";
 import type * as seed from "../seed.js";
+import type * as telegram from "../telegram.js";
 
 import type {
   ApiFromModules,
@@ -46,6 +47,7 @@ declare const fullApi: ApiFromModules<{
   people: typeof people;
   qa: typeof qa;
   seed: typeof seed;
+  telegram: typeof telegram;
 }>;
 
 /**

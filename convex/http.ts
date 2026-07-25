@@ -11,7 +11,7 @@
 
 import { httpRouter } from "convex/server";
 import { httpAction } from "./_generated/server";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body, null, 2), {
@@ -89,6 +89,8 @@ http.route({
     if (denied) return denied;
     try {
       const body = (await request.json()) as Record<string, unknown>;
+      const kinds = ["chat", "answer", "alert", "digest"] as const;
+      const kind = kinds.find((k) => k === body.kind);
       const id = await ctx.runMutation(api.messages.log, {
         groupJid: String(body.groupJid ?? ""),
         groupName: String(body.groupName ?? body.groupJid ?? ""),
@@ -97,9 +99,63 @@ http.route({
         senderIsBot: Boolean(body.senderIsBot),
         text: String(body.text ?? ""),
         ts: typeof body.ts === "number" ? body.ts : Date.now(),
+        kind,
         waId: body.waId ? String(body.waId) : undefined,
       });
       return json({ ok: true, id });
+    } catch (e) {
+      return json({ error: message(e) }, 400);
+    }
+  }),
+});
+
+// The Hermes gateway hook posts one Telegram turn here — the message it saw and
+// the reply it gave. See ./telegram.ts for why this is a push rather than a
+// second reader.
+http.route({
+  path: "/telegram/ingest",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const denied = reject(request);
+    if (denied) return denied;
+
+    let body: Record<string, unknown>;
+    try {
+      body = (await request.json()) as Record<string, unknown>;
+    } catch {
+      return json({ error: "Body must be JSON." }, 400);
+    }
+
+    const str = (key: string): string | undefined => {
+      const value = body[key];
+      return typeof value === "string" && value.length > 0 ? value : undefined;
+    };
+    const num = (key: string): number | undefined =>
+      typeof body[key] === "number" ? (body[key] as number) : undefined;
+
+    const chatId = str("chatId");
+    const text = str("text");
+    const eventId = str("eventId");
+    if (!chatId || !text || !eventId) {
+      return json({ error: "chatId, text and eventId are required." }, 400);
+    }
+
+    try {
+      const result = await ctx.runMutation(internal.telegram.ingest, {
+        chatId,
+        chatName: str("chatName") ?? chatId,
+        sender: str("sender") ?? "Unknown",
+        senderId: str("senderId"),
+        text,
+        reply: str("reply"),
+        model: str("model"),
+        latencyMs: num("latencyMs"),
+        error: str("error"),
+        eventId,
+        botName: str("botName"),
+        ts: num("ts"),
+      });
+      return json({ ok: true, ...result });
     } catch (e) {
       return json({ error: message(e) }, 400);
     }
